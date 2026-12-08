@@ -53,7 +53,7 @@ var rootCmd = &cobra.Command{
 		}
 
 		CIs := map[string]string{
-			"hyak":     "Shared HPC Cluster (Hyak)",
+			"hyak":     "High Performance Computing (Hyak)",
 			"tillicum": "Tillicum",
 			"kopah":    "Kopah",
 			"lolo":     "Shared Central File System (lolo)",
