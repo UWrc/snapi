@@ -19,9 +19,13 @@ Create a `.snapi` file in the same location as the executable. This is a dot env
 Run `snapi -h` for additional information. `snapi` is available on `klone-head01`.
 
 The Yavin 8.0 TEST endpoint is selected by default. Use `--environment prod`
-with production credentials to select the PROD endpoint. Work-note length
-validation and live TEST verification are still needed for 8.0 compatibility.
-Only existing REQ records are supported.
+with production credentials to select the PROD endpoint. Live TEST verification
+is still needed for 8.0 compatibility. Only existing REQ records are supported.
+
+Work notes are limited to 8,000 Unicode code points, including formatting and
+command context. If the generated note exceeds this limit, the command has
+already run, but no record update is sent. The server's character-counting
+rules have not yet been verified.
 
 ```bash
 $ snapi -h

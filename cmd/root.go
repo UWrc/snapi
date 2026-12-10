@@ -10,6 +10,7 @@ import (
 	"os/exec"
 	"os/user"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/spf13/cobra"
 	"github.com/spf13/viper"
@@ -34,6 +35,14 @@ type Payload struct {
 	AssignedTo   string `json:"assignedTo,omitempty"`
 	CommentWatch string `json:"watchList,omitempty"`
 	NoteWatch    string `json:"workNotesList,omitempty"`
+}
+
+func validateWorkNotes(notes string) error {
+	const maxWorkNotesLength = 8000
+	if length := utf8.RuneCountInString(notes); length > maxWorkNotesLength {
+		return fmt.Errorf("generated work notes contain %d characters (maximum %d); command already ran, record was not updated", length, maxWorkNotesLength)
+	}
+	return nil
 }
 
 func newRequestPayload(recordNumber, ci, state string) (Payload, error) {
@@ -158,6 +167,9 @@ var rootCmd = &cobra.Command{
 		WorkNotes := ""
 		if len(args) > 0 {
 			WorkNotes = GetWorkNotes(args)
+		}
+		if err := validateWorkNotes(WorkNotes); err != nil {
+			return err
 		}
 
 		data.WorkNotes = WorkNotes

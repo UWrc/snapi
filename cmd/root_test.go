@@ -10,6 +10,8 @@ import (
 	"strings"
 	"testing"
 	"testing/iotest"
+
+	"github.com/spf13/viper"
 )
 
 func TestYavinURL(t *testing.T) {
@@ -177,5 +179,64 @@ func TestCheckYavinResponseReadError(t *testing.T) {
 	}
 	if err := checkYavinResponse(resp); err == nil || !strings.Contains(err.Error(), "read failed") {
 		t.Errorf("expected response read error, got %v", err)
+	}
+}
+
+func TestValidateWorkNotes(t *testing.T) {
+	tests := []struct {
+		name    string
+		notes   string
+		wantErr bool
+	}{
+		{"empty", "", false},
+		{"at limit", strings.Repeat("x", 8000), false},
+		{"over limit", strings.Repeat("x", 8001), true},
+		{"multibyte at limit", strings.Repeat("\u00e9", 8000), false},
+		{"multibyte over limit", strings.Repeat("\u00e9", 8001), true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			err := validateWorkNotes(tt.notes)
+			if (err != nil) != tt.wantErr {
+				t.Fatalf("validateWorkNotes() error = %v, wantErr %v", err, tt.wantErr)
+			}
+			if err != nil && (!strings.Contains(err.Error(), "8001") || !strings.Contains(err.Error(), "record was not updated")) {
+				t.Errorf("error lacks length or update status: %v", err)
+			}
+		})
+	}
+}
+
+type roundTripFunc func(*http.Request) (*http.Response, error)
+
+func (f roundTripFunc) RoundTrip(req *http.Request) (*http.Response, error) {
+	return f(req)
+}
+
+func TestOversizedWorkNotesAreNotSent(t *testing.T) {
+	oldEnvironment, oldRecord, oldCI, oldState := environment, RecordNumber, CI, state
+	oldUsername, oldPassword := viper.Get("SNAPI_USERNAME"), viper.Get("SNAPI_PASSWORD")
+	oldTransport := http.DefaultTransport
+	t.Cleanup(func() {
+		environment, RecordNumber, CI, state = oldEnvironment, oldRecord, oldCI, oldState
+		viper.Set("SNAPI_USERNAME", oldUsername)
+		viper.Set("SNAPI_PASSWORD", oldPassword)
+		http.DefaultTransport = oldTransport
+	})
+	environment, RecordNumber, CI, state = "test", "REQ123", "hyak", "open"
+	viper.Set("SNAPI_USERNAME", "user")
+	viper.Set("SNAPI_PASSWORD", "password")
+	sent := false
+	http.DefaultTransport = roundTripFunc(func(*http.Request) (*http.Response, error) {
+		sent = true
+		return nil, errors.New("unexpected request")
+	})
+
+	err := rootCmd.RunE(rootCmd, []string{"true", strings.Repeat("x", 8001)})
+	if err == nil || !strings.Contains(err.Error(), "command already ran, record was not updated") {
+		t.Fatalf("expected work-note limit error, got %v", err)
+	}
+	if sent {
+		t.Error("oversized work notes were sent")
 	}
 }
