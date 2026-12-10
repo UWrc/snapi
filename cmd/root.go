@@ -27,13 +27,47 @@ var CommentWatch string
 var NoteWatch string
 
 type Payload struct {
-	RecordNumber string `json:"RecordNumber"`
-	CI           string `json:"CI"`
-	State        string `json:"State"`
-	WorkNotes    string `json:"WorkNotes"`
-	AssignedTo   string `json:"AssignedTo"`
-	CommentWatch string `json:"WatchList"`
-	NoteWatch    string `json:"WorkNotesList"`
+	Type         string `json:"type"`
+	RecordNumber string `json:"recordNumber"`
+	CI           string `json:"configurationItem"`
+	State        int    `json:"state"`
+	WorkNotes    string `json:"workNotes,omitempty"`
+	AssignedTo   string `json:"assignedTo,omitempty"`
+	CommentWatch string `json:"watchList,omitempty"`
+	NoteWatch    string `json:"workNotesList,omitempty"`
+}
+
+func newRequestPayload(recordNumber, ci, state string) (Payload, error) {
+	if !strings.HasPrefix(recordNumber, "REQ") || len(recordNumber) == len("REQ") {
+		return Payload{}, fmt.Errorf("record must be a REQ record number")
+	}
+
+	cis := map[string]string{
+		"hyak":     "High Performance Computing (Hyak)",
+		"tillicum": "Tillicum",
+		"kopah":    "Kopah",
+		"lolo":     "Shared Central File System (lolo)",
+	}
+	configurationItem, ok := cis[ci]
+	if !ok {
+		return Payload{}, fmt.Errorf("invalid configuration item %q", ci)
+	}
+
+	states := map[string]int{
+		"o": 2, "open": 2,
+		"r": 6, "resolve": 6, "resolved": 6,
+	}
+	stateValue, ok := states[state]
+	if !ok {
+		return Payload{}, fmt.Errorf("invalid state %q: use open or resolved", state)
+	}
+
+	return Payload{
+		Type:         "REQ",
+		RecordNumber: recordNumber,
+		CI:           configurationItem,
+		State:        stateValue,
+	}, nil
 }
 
 func yavinURL(environment string) (string, error) {
@@ -58,6 +92,10 @@ var rootCmd = &cobra.Command{
 		if err != nil {
 			return err
 		}
+		data, err := newRequestPayload(RecordNumber, CI, state)
+		if err != nil {
+			return err
+		}
 
 		// Read in API credentials.
 		username := viper.Get("SNAPI_USERNAME").(string)
@@ -68,40 +106,18 @@ var rootCmd = &cobra.Command{
 			WorkNotes = GetWorkNotes(args)
 		}
 
-		CIs := map[string]string{
-			"hyak":     "High Performance Computing (Hyak)",
-			"tillicum": "Tillicum",
-			"kopah":    "Kopah",
-			"lolo":     "Shared Central File System (lolo)",
+		data.WorkNotes = WorkNotes
+		data.AssignedTo = AssignedTo
+		data.CommentWatch = CommentWatch
+		data.NoteWatch = NoteWatch
+		payloadBytes, err := json.Marshal(data)
+		if err != nil {
+			return fmt.Errorf("encode request: %w", err)
 		}
-
-		states := map[string]string{
-			//"n":    "new",
-			//"new":  "new",
-			"o":    "open",
-			"open": "open",
-			//"h":        "on hold",
-			//"hold":     "on hold",
-			"r":        "resolved",
-			"resolve":  "resolved",
-			"resolved": "resolved",
+		req, err := http.NewRequest("POST", url, bytes.NewBuffer(payloadBytes))
+		if err != nil {
+			return fmt.Errorf("create request: %w", err)
 		}
-
-		// Create the JSON payload.
-		// https://uwconnect.uw.edu/kb_view.do?sysparm_article=KB0025022
-		data := Payload{
-			RecordNumber: RecordNumber,
-			CI:           CIs[CI],
-			State:        states[state],
-			WorkNotes:    WorkNotes,
-			AssignedTo:   AssignedTo,
-			CommentWatch: CommentWatch,
-			NoteWatch:    NoteWatch,
-		}
-		//fmt.Printf("%v\n", data)
-		//os.Exit(1)
-		payloadBytes, _ := json.Marshal(data)
-		req, _ := http.NewRequest("POST", url, bytes.NewBuffer(payloadBytes))
 
 		req.Header.Set("Content-Type", "application/json")
 		req.SetBasicAuth(username, password)
@@ -119,7 +135,11 @@ var rootCmd = &cobra.Command{
 			body, _ := io.ReadAll(resp.Body)
 			log.Fatalf("Error: %s\n%s\n", resp.Status, body)
 		} else {
-			fmt.Printf("%s updated [%s].\n", RecordNumber, strings.ToUpper(states[state]))
+			stateName := "OPEN"
+			if data.State == 6 {
+				stateName = "RESOLVED"
+			}
+			fmt.Printf("%s updated [%s].\n", RecordNumber, stateName)
 		}
 		//body, _ := io.ReadAll(resp.Body)
 		//fmt.Printf("Error: %s\n%s\n", resp.Status, body)
@@ -148,7 +168,7 @@ func init() {
 	rootCmd.PersistentFlags().StringVarP(&NoteWatch, "note-list", "n", "", "A comma-separated list of email addresses to add to the work note watch list for this record. This is for all internal (i.e., non-customer) facing communications and notes.")
 	rootCmd.PersistentFlags().StringVarP(&state, "state", "s", "open", "The state of the record. Valid values are (o)pen or (r)esolved.")
 
-	rootCmd.Flags().StringVarP(&RecordNumber, "record", "r", "", "Service Now record number (required). Only REQs, CHGs, and INCs supported.")
+	rootCmd.Flags().StringVarP(&RecordNumber, "record", "r", "", "Service Now REQ record number (required).")
 	rootCmd.MarkFlagRequired("record")
 }
 

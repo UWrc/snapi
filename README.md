@@ -20,7 +20,8 @@ Run `snapi -h` for additional information. `snapi` is available on `klone-head01
 
 The Yavin 8.0 TEST endpoint is selected by default. Use `--environment prod`
 with production credentials to select the PROD endpoint. The remaining payload
-and response changes needed for 8.0 compatibility have not yet been made.
+length validation and response changes needed for 8.0 compatibility have not
+yet been made. Only existing REQ records are supported.
 
 ```bash
 $ snapi -h
@@ -36,7 +37,7 @@ Flags:
   -h, --help                        help for snapi
   -k, --key string                  API key file.
   -n, --note-list string            A comma-separated list of email addresses to add to the work note watch list for this record. This is for all internal (i.e., non-customer) facing communications and notes.
-  -r, --record string               Service Now record number (required). Only REQs, CHGs, and INCs supported.
+  -r, --record string               Service Now REQ record number (required).
   -s, --state string                The state of the record. Valid values are (o)pen or (r)esolved. (default "open")
   -w, --watch-list string           A comma-separated list of email addresses to add to the watch list for this record. This is for all customer facing communications.
 $ 
