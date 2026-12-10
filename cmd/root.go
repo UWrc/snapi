@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
-	"log"
 	"net/http"
 	"os"
 	"os/exec"
@@ -81,6 +80,61 @@ func yavinURL(environment string) (string, error) {
 	}
 }
 
+type yavinResult struct {
+	StatusCode string          `json:"statusCode"`
+	Message    json.RawMessage `json:"message"`
+	Details    json.RawMessage `json:"details"`
+}
+
+func responseValue(value json.RawMessage) string {
+	if len(value) == 0 || string(value) == "null" {
+		return ""
+	}
+	var text string
+	if err := json.Unmarshal(value, &text); err == nil {
+		return text
+	}
+	return string(value)
+}
+
+func resultError(result *yavinResult) string {
+	message := fmt.Sprintf("Yavin status %q", result.StatusCode)
+	if value := responseValue(result.Message); value != "" {
+		message += ": " + value
+	}
+	if value := responseValue(result.Details); value != "" {
+		message += "; details: " + value
+	}
+	return message
+}
+
+func checkYavinResponse(resp *http.Response) error {
+	body, err := io.ReadAll(resp.Body)
+	if err != nil {
+		return fmt.Errorf("read Yavin response (HTTP %s): %w", resp.Status, err)
+	}
+	var envelope struct {
+		Result *yavinResult `json:"result"`
+	}
+	decodeErr := json.Unmarshal(body, &envelope)
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		if decodeErr == nil && envelope.Result != nil {
+			return fmt.Errorf("Yavin HTTP %s: %s", resp.Status, resultError(envelope.Result))
+		}
+		return fmt.Errorf("Yavin HTTP %s: %s", resp.Status, body)
+	}
+	if decodeErr != nil {
+		return fmt.Errorf("invalid Yavin response JSON: %w", decodeErr)
+	}
+	if envelope.Result == nil || envelope.Result.StatusCode == "" {
+		return fmt.Errorf("invalid Yavin response: missing result.statusCode")
+	}
+	if envelope.Result.StatusCode != "200" {
+		return fmt.Errorf("%s", resultError(envelope.Result))
+	}
+	return nil
+}
+
 // rootCmd represents the base command when called without any subcommands
 var rootCmd = &cobra.Command{
 	Use:   "snapi [flags] [command]",
@@ -126,23 +180,18 @@ var rootCmd = &cobra.Command{
 		client := &http.Client{}
 		resp, err := client.Do(req)
 		if err != nil {
-			log.Fatalf("Error sending request: %v", err)
+			return fmt.Errorf("send Yavin request: %w", err)
 		}
 		defer resp.Body.Close()
 
-		if resp.Status != "200 OK" {
-			fmt.Println("Error: Command was run, record was NOT updated.")
-			body, _ := io.ReadAll(resp.Body)
-			log.Fatalf("Error: %s\n%s\n", resp.Status, body)
-		} else {
-			stateName := "OPEN"
-			if data.State == 6 {
-				stateName = "RESOLVED"
-			}
-			fmt.Printf("%s updated [%s].\n", RecordNumber, stateName)
+		if err := checkYavinResponse(resp); err != nil {
+			return err
 		}
-		//body, _ := io.ReadAll(resp.Body)
-		//fmt.Printf("Error: %s\n%s\n", resp.Status, body)
+		stateName := "OPEN"
+		if data.State == 6 {
+			stateName = "RESOLVED"
+		}
+		fmt.Printf("%s updated [%s].\n", RecordNumber, stateName)
 		return nil
 	},
 }

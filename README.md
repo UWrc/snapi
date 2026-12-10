@@ -19,9 +19,9 @@ Create a `.snapi` file in the same location as the executable. This is a dot env
 Run `snapi -h` for additional information. `snapi` is available on `klone-head01`.
 
 The Yavin 8.0 TEST endpoint is selected by default. Use `--environment prod`
-with production credentials to select the PROD endpoint. The remaining payload
-length validation and response changes needed for 8.0 compatibility have not
-yet been made. Only existing REQ records are supported.
+with production credentials to select the PROD endpoint. Work-note length
+validation and live TEST verification are still needed for 8.0 compatibility.
+Only existing REQ records are supported.
 
 ```bash
 $ snapi -h
