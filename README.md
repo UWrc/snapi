@@ -18,6 +18,10 @@ Create a `.snapi` file in the same location as the executable. This is a dot env
 
 Run `snapi -h` for additional information. `snapi` is available on `klone-head01`.
 
+The Yavin 8.0 TEST endpoint is selected by default. Use `--environment prod`
+with production credentials to select the PROD endpoint. The remaining payload
+and response changes needed for 8.0 compatibility have not yet been made.
+
 ```bash
 $ snapi -h
 snapi v0.0.3: A command line tool to interact with the ServiceNow API.
@@ -28,6 +32,7 @@ Usage:
 Flags:
   -a, --assigned-to string          A single netID or email address for the primary contact working on the record.
   -c, --configuration-item string   Configuration item (required). (default "hyak")
+      --environment string          Yavin environment: test or prod. (default "test")
   -h, --help                        help for snapi
   -k, --key string                  API key file.
   -n, --note-list string            A comma-separated list of email addresses to add to the work note watch list for this record. This is for all internal (i.e., non-customer) facing communications and notes.

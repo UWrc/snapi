@@ -17,7 +17,7 @@ import (
 )
 
 var version string = "0.0.3"
-var url string = "https://uwconnect.uw.edu/yavin.do"
+var environment string
 var KeyFile string
 var RecordNumber string
 var CI string
@@ -36,13 +36,29 @@ type Payload struct {
 	NoteWatch    string `json:"WorkNotesList"`
 }
 
+func yavinURL(environment string) (string, error) {
+	switch environment {
+	case "test":
+		return "https://uwconnecttest.uw.edu/api/unowr/v1/yavin", nil
+	case "prod":
+		return "https://uwconnect.uw.edu/api/unowr/v1/yavin", nil
+	default:
+		return "", fmt.Errorf("invalid environment %q: use test or prod", environment)
+	}
+}
+
 // rootCmd represents the base command when called without any subcommands
 var rootCmd = &cobra.Command{
 	Use:   "snapi [flags] [command]",
 	Short: fmt.Sprintf("snapi v%s: A command line tool to interact with the ServiceNow API.", version),
 	Long:  ``,
 	Args:  cobra.ArbitraryArgs,
-	Run: func(cmd *cobra.Command, args []string) {
+	RunE: func(cmd *cobra.Command, args []string) error {
+		url, err := yavinURL(environment)
+		if err != nil {
+			return err
+		}
+
 		// Read in API credentials.
 		username := viper.Get("SNAPI_USERNAME").(string)
 		password := viper.Get("SNAPI_PASSWORD").(string)
@@ -107,6 +123,7 @@ var rootCmd = &cobra.Command{
 		}
 		//body, _ := io.ReadAll(resp.Body)
 		//fmt.Printf("Error: %s\n%s\n", resp.Status, body)
+		return nil
 	},
 }
 
@@ -124,6 +141,7 @@ func init() {
 	cobra.OnInitialize(GetCredentials)
 
 	rootCmd.PersistentFlags().StringVarP(&KeyFile, "key", "k", "", "API key file.")
+	rootCmd.PersistentFlags().StringVar(&environment, "environment", "test", "Yavin environment: test or prod.")
 	rootCmd.PersistentFlags().StringVarP(&CI, "configuration-item", "c", "hyak", "Configuration item (required).")
 	rootCmd.PersistentFlags().StringVarP(&AssignedTo, "assigned-to", "a", "", "A single netID or email address for the primary contact working on the record.")
 	rootCmd.PersistentFlags().StringVarP(&CommentWatch, "watch-list", "w", "", "A comma-separated list of email addresses to add to the watch list for this record. This is for all customer facing communications.")
