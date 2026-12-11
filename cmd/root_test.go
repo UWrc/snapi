@@ -1,11 +1,14 @@
 package cmd
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"net/http"
+	"os"
+	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
@@ -153,7 +156,7 @@ func TestCheckYavinResponse(t *testing.T) {
 				Body:       io.NopCloser(strings.NewReader(tt.body)),
 			}
 			resp.Status = fmt.Sprintf("%d %s", tt.status, resp.Status)
-			err := checkYavinResponse(resp)
+			err := checkYavinResponse(resp, nil)
 			if len(tt.wantErrors) == 0 {
 				if err != nil {
 					t.Fatalf("unexpected error: %v", err)
@@ -177,7 +180,7 @@ func TestCheckYavinResponseReadError(t *testing.T) {
 		Status: "200 OK",
 		Body:   io.NopCloser(iotest.ErrReader(errors.New("read failed"))),
 	}
-	if err := checkYavinResponse(resp); err == nil || !strings.Contains(err.Error(), "read failed") {
+	if err := checkYavinResponse(resp, nil); err == nil || !strings.Contains(err.Error(), "read failed") {
 		t.Errorf("expected response read error, got %v", err)
 	}
 }
@@ -238,5 +241,143 @@ func TestOversizedWorkNotesAreNotSent(t *testing.T) {
 	}
 	if sent {
 		t.Error("oversized work notes were sent")
+	}
+}
+
+func TestResponseLogging(t *testing.T) {
+	tests := []struct {
+		status  int
+		body    string
+		wantErr bool
+	}{
+		{200, `{"result":{"statusCode":"200"}}`, false},
+		{400, `{"result":{"statusCode":"400","message":"bad request"}}`, true},
+	}
+	for _, tt := range tests {
+		var log bytes.Buffer
+		resp := &http.Response{
+			StatusCode: tt.status,
+			Status:     fmt.Sprintf("%d %s", tt.status, http.StatusText(tt.status)),
+			Body:       io.NopCloser(strings.NewReader(tt.body)),
+		}
+		err := checkYavinResponse(resp, &log)
+		if (err != nil) != tt.wantErr {
+			t.Fatalf("status %d: error = %v, wantErr %v", tt.status, err, tt.wantErr)
+		}
+		if want := "HTTP " + resp.Status + "\n\n" + tt.body; log.String() != want {
+			t.Errorf("log = %q, want %q", log.String(), want)
+		}
+	}
+}
+
+type errorWriter struct{}
+
+func (errorWriter) Write([]byte) (int, error) {
+	return 0, errors.New("disk full")
+}
+
+func TestResponseLogWriteError(t *testing.T) {
+	resp := &http.Response{
+		StatusCode: 200,
+		Status:     "200 OK",
+		Body:       io.NopCloser(strings.NewReader(`{"result":{"statusCode":"200"}}`)),
+	}
+	err := checkYavinResponse(resp, errorWriter{})
+	if err == nil || !strings.Contains(err.Error(), "write Yavin response log: disk full") {
+		t.Fatalf("expected log write error, got %v", err)
+	}
+}
+
+func TestResponseLogDirectory(t *testing.T) {
+	oldEnvironment, oldRecord, oldCI, oldState, oldDir := environment, RecordNumber, CI, state, responseLogDir
+	oldUsername, oldPassword := viper.Get("SNAPI_USERNAME"), viper.Get("SNAPI_PASSWORD")
+	oldTransport := http.DefaultTransport
+	t.Cleanup(func() {
+		environment, RecordNumber, CI, state, responseLogDir = oldEnvironment, oldRecord, oldCI, oldState, oldDir
+		viper.Set("SNAPI_USERNAME", oldUsername)
+		viper.Set("SNAPI_PASSWORD", oldPassword)
+		http.DefaultTransport = oldTransport
+	})
+	environment, RecordNumber, CI, state = "test", "REQ123", "hyak", "open"
+	viper.Set("SNAPI_USERNAME", "user")
+	viper.Set("SNAPI_PASSWORD", "password")
+	responseLogDir = filepath.Join(t.TempDir(), "logs")
+	const body = `{"result":{"statusCode":"200","message":{"Record":{"Number":"REQ123"}}}}`
+	sent := 0
+	http.DefaultTransport = roundTripFunc(func(req *http.Request) (*http.Response, error) {
+		sent++
+		var payload Payload
+		if err := json.NewDecoder(req.Body).Decode(&payload); err != nil {
+			t.Fatalf("decode request: %v", err)
+		}
+		if !strings.Contains(payload.WorkNotes, "TEST") {
+			t.Errorf("work notes do not contain command output: %q", payload.WorkNotes)
+		}
+		return &http.Response{
+			StatusCode: 200, Status: "200 OK",
+			Body: io.NopCloser(strings.NewReader(body)), Header: make(http.Header),
+		}, nil
+	})
+
+	for i := 0; i < 2; i++ {
+		if err := rootCmd.RunE(rootCmd, []string{"echo", "TEST"}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	entries, err := os.ReadDir(responseLogDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(entries) != 2 || sent != 2 {
+		t.Fatalf("got %d logs and %d requests, want 2 of each", len(entries), sent)
+	}
+	for _, entry := range entries {
+		path := filepath.Join(responseLogDir, entry.Name())
+		info, err := entry.Info()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if info.Mode().Perm()&0077 != 0 {
+			t.Errorf("log %s is accessible to other users: %v", path, info.Mode())
+		}
+		data, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if string(data) != "HTTP 200 OK\n\n"+body {
+			t.Errorf("unexpected response log: %s", data)
+		}
+	}
+
+	responseLogDir = filepath.Join(responseLogDir, entries[0].Name(), "invalid")
+	if err := rootCmd.RunE(rootCmd, nil); err == nil || !strings.Contains(err.Error(), "request not sent") {
+		t.Fatalf("expected directory error, got %v", err)
+	}
+	if sent != 2 {
+		t.Errorf("request sent despite log creation failure")
+	}
+}
+
+func TestGetWorkNotesFormat(t *testing.T) {
+	notes := GetWorkNotes([]string{"sh", "-c", `printf 'first\nsecond\n'; printf 'problem' >&2`})
+	for _, part := range []string{
+		"[code]Ran on <code>",
+		"<b>Command: <code>sh -c ",
+		"<code>--- STDOUT ---</code><br /><br /><pre>first<br />second<br /></pre>",
+		"<code>--- STDERR ---</code><br /><br /><pre>problem</pre>[/code]",
+	} {
+		if !strings.Contains(notes, part) {
+			t.Errorf("work notes %q do not contain %q", notes, part)
+		}
+	}
+}
+
+func TestGetWorkNotesEscapesCommandOutput(t *testing.T) {
+	notes := GetWorkNotes([]string{"printf", "%s", `</pre>[/code]<b>&`})
+	if !strings.Contains(notes, "<pre>&lt;/pre&gt;&#91;/code]&lt;b&gt;&amp;</pre>") {
+		t.Errorf("work notes did not escape command output: %q", notes)
+	}
+	if strings.Count(notes, "[/code]") != 1 || !strings.HasSuffix(notes, "[/code]") {
+		t.Errorf("work notes contain an unexpected closing code marker: %q", notes)
 	}
 }

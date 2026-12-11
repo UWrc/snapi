@@ -25,7 +25,15 @@ is still needed for 8.0 compatibility. Only existing REQ records are supported.
 Work notes are limited to 8,000 Unicode code points, including formatting and
 command context. If the generated note exceeds this limit, the command has
 already run, but no record update is sent. The server's character-counting
-rules have not yet been verified.
+rules have not yet been verified. Command context and output use ServiceNow's
+`[code]`-wrapped HTML formatting with separate stdout and stderr sections.
+
+Use `--response-log-dir DIR` before the command to save the HTTP status and
+raw API response in a new file. The directory is created if needed; new
+directories and files are owner-only. Logs may contain sensitive record data.
+If the directory or log file cannot be created, no API request is sent, though
+the command may already have run. The response log is not written when no
+response is received.
 
 ```bash
 $ snapi -h
@@ -42,6 +50,7 @@ Flags:
   -k, --key string                  API key file.
   -n, --note-list string            A comma-separated list of email addresses to add to the work note watch list for this record. This is for all internal (i.e., non-customer) facing communications and notes.
   -r, --record string               Service Now REQ record number (required).
+      --response-log-dir string     Write API responses to private files in this directory.
   -s, --state string                The state of the record. Valid values are (o)pen or (r)esolved. (default "open")
   -w, --watch-list string           A comma-separated list of email addresses to add to the watch list for this record. This is for all customer facing communications.
 $ 

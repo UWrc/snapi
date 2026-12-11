@@ -3,7 +3,9 @@ package cmd
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"html"
 	"io"
 	"net/http"
 	"os"
@@ -25,6 +27,7 @@ var state string
 var AssignedTo string
 var CommentWatch string
 var NoteWatch string
+var responseLogDir string
 
 type Payload struct {
 	Type         string `json:"type"`
@@ -117,10 +120,19 @@ func resultError(result *yavinResult) string {
 	return message
 }
 
-func checkYavinResponse(resp *http.Response) error {
-	body, err := io.ReadAll(resp.Body)
-	if err != nil {
-		return fmt.Errorf("read Yavin response (HTTP %s): %w", resp.Status, err)
+func checkYavinResponse(resp *http.Response, responseLog io.Writer) error {
+	body, readErr := io.ReadAll(resp.Body)
+	var logErr error
+	if responseLog != nil {
+		if _, err := fmt.Fprintf(responseLog, "HTTP %s\n\n%s", resp.Status, body); err != nil {
+			logErr = fmt.Errorf("write Yavin response log: %w (record update may have occurred)", err)
+		}
+	}
+	if readErr != nil {
+		readErr = fmt.Errorf("read Yavin response (HTTP %s): %w", resp.Status, readErr)
+	}
+	if readErr != nil || logErr != nil {
+		return errors.Join(readErr, logErr)
 	}
 	var envelope struct {
 		Result *yavinResult `json:"result"`
@@ -150,7 +162,7 @@ var rootCmd = &cobra.Command{
 	Short: fmt.Sprintf("snapi v%s: A command line tool to interact with the ServiceNow API.", version),
 	Long:  ``,
 	Args:  cobra.ArbitraryArgs,
-	RunE: func(cmd *cobra.Command, args []string) error {
+	RunE: func(cmd *cobra.Command, args []string) (runErr error) {
 		url, err := yavinURL(environment)
 		if err != nil {
 			return err
@@ -188,6 +200,23 @@ var rootCmd = &cobra.Command{
 		req.Header.Set("Content-Type", "application/json")
 		req.SetBasicAuth(username, password)
 
+		var responseLog *os.File
+		if responseLogDir != "" {
+			if err := os.MkdirAll(responseLogDir, 0700); err != nil {
+				return fmt.Errorf("create response log directory (request not sent; command may already have run): %w", err)
+			}
+			responseLog, err = os.CreateTemp(responseLogDir, "yavin-response-*.log")
+			if err != nil {
+				return fmt.Errorf("create response log (request not sent; command may already have run): %w", err)
+			}
+			fmt.Fprintf(cmd.ErrOrStderr(), "Response log: %s\n", responseLog.Name())
+			defer func() {
+				if err := responseLog.Close(); err != nil {
+					runErr = errors.Join(runErr, fmt.Errorf("close response log %s: %w", responseLog.Name(), err))
+				}
+			}()
+		}
+
 		// Send the API call
 		client := &http.Client{}
 		resp, err := client.Do(req)
@@ -196,7 +225,11 @@ var rootCmd = &cobra.Command{
 		}
 		defer resp.Body.Close()
 
-		if err := checkYavinResponse(resp); err != nil {
+		var logWriter io.Writer
+		if responseLog != nil {
+			logWriter = responseLog
+		}
+		if err := checkYavinResponse(resp, logWriter); err != nil {
 			return err
 		}
 		stateName := "OPEN"
@@ -223,6 +256,7 @@ func init() {
 
 	rootCmd.PersistentFlags().StringVarP(&KeyFile, "key", "k", "", "API key file.")
 	rootCmd.PersistentFlags().StringVar(&environment, "environment", "test", "Yavin environment: test or prod.")
+	rootCmd.PersistentFlags().StringVar(&responseLogDir, "response-log-dir", "", "Write API responses to private files in this directory.")
 	rootCmd.PersistentFlags().StringVarP(&CI, "configuration-item", "c", "hyak", "Configuration item (required).")
 	rootCmd.PersistentFlags().StringVarP(&AssignedTo, "assigned-to", "a", "", "A single netID or email address for the primary contact working on the record.")
 	rootCmd.PersistentFlags().StringVarP(&CommentWatch, "watch-list", "w", "", "A comma-separated list of email addresses to add to the watch list for this record. This is for all customer facing communications.")
@@ -257,6 +291,10 @@ func GetCredentials() {
 	}
 }
 
+func workNotesText(s string) string {
+	return strings.ReplaceAll(html.EscapeString(s), "[", "&#91;")
+}
+
 func GetWorkNotes(args []string) string {
 	// Get context of command being run.
 	user, _ := user.Current()
@@ -277,12 +315,8 @@ func GetWorkNotes(args []string) string {
 	cmd.Stderr = stderrWriter
 	cmd.Run()
 
-	// Capture outputs, make them HTML-friendly.
-	capturedOutput := strings.ReplaceAll(stdoutBuf.String(), "\n", "<br />")
-	capturedError := strings.ReplaceAll(stderrBuf.String(), "\n", "<br />")
-
-	// Generate SN WorkNotes from the above information.
-	WorkNotes := fmt.Sprintf("Ran on <code>%s</code> by <code>%s</code> in <code>%s</code>.<br /><br /><b>Command: <code>%s</code></b><br /><br /><code>--- STDOUT ---</code><br /><br /><pre>%s</pre><br /><br /><code>--- STDERR ---</code><br /><br /><pre>%s</pre><br />", hostname, user.Username, cwd, strings.Join(args, " "), capturedOutput, capturedError)
-
-	return WorkNotes
+	return fmt.Sprintf("[code]Ran on <code>%s</code> by <code>%s</code> in <code>%s</code>.<br /><br /><b>Command: <code>%s</code></b><br /><br /><code>--- STDOUT ---</code><br /><br /><pre>%s</pre><br /><br /><code>--- STDERR ---</code><br /><br /><pre>%s</pre>[/code]",
+		workNotesText(hostname), workNotesText(user.Username), workNotesText(cwd), workNotesText(strings.Join(args, " ")),
+		strings.ReplaceAll(workNotesText(stdoutBuf.String()), "\n", "<br />"),
+		strings.ReplaceAll(workNotesText(stderrBuf.String()), "\n", "<br />"))
 }
