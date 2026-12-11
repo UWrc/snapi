@@ -255,7 +255,7 @@ func init() {
 	cobra.OnInitialize(GetCredentials)
 
 	rootCmd.PersistentFlags().StringVarP(&KeyFile, "key", "k", "", "API key file.")
-	rootCmd.PersistentFlags().StringVar(&environment, "environment", "test", "Yavin environment: test or prod.")
+	rootCmd.PersistentFlags().StringVar(&environment, "environment", "prod", "Yavin environment: test or prod.")
 	rootCmd.PersistentFlags().StringVar(&responseLogDir, "response-log-dir", "", "Write API responses to private files in this directory.")
 	rootCmd.PersistentFlags().StringVarP(&CI, "configuration-item", "c", "hyak", "Configuration item (required).")
 	rootCmd.PersistentFlags().StringVarP(&AssignedTo, "assigned-to", "a", "", "A single netID or email address for the primary contact working on the record.")

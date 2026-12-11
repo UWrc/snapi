@@ -10,6 +10,8 @@ Automation for the Service Now API (i.e., UW Connect). This is a proof-of-concep
 
 Additional details about the Service Now API can be found [here](https://uwconnect.uw.edu/kb_view.do?sysparm_article=KB0025022) for changes (e.g., REQ, CHG, INC) and [here](https://uw.service-now.com/now/nav/ui/classic/params/target/kb_view.do%3Fsysparm_article%3DKB0032495) for billing.
 
+See also the [UW Connect knowledge base article](https://uwconnect.uw.edu/kb?id=kb_article_view&sys_kb_id=ad5d6b9c9345c3104830f5aadd03d696).
+
 ## API Keys
 
 Create a `.snapi` file in the same location as the executable. This is a dot env file with the `SNAPI_USERNAME` and `SNAPI_PASSWORD` variables. The credentials can be found in the team shared password manager.
@@ -18,9 +20,9 @@ Create a `.snapi` file in the same location as the executable. This is a dot env
 
 Run `snapi -h` for additional information. `snapi` is available on `klone-head01`.
 
-The Yavin 8.0 TEST endpoint is selected by default. Use `--environment prod`
-with production credentials to select the PROD endpoint. Live TEST verification
-is still needed for 8.0 compatibility. Only existing REQ records are supported.
+The Yavin 8.0 PROD endpoint is selected by default. Use `--environment test`
+with TEST credentials to select the TEST endpoint. Only existing REQ records
+are supported.
 
 Work notes are limited to 8,000 Unicode code points, including formatting and
 command context. If the generated note exceeds this limit, the command has
@@ -45,7 +47,7 @@ Usage:
 Flags:
   -a, --assigned-to string          A single netID or email address for the primary contact working on the record.
   -c, --configuration-item string   Configuration item (required). (default "hyak")
-      --environment string          Yavin environment: test or prod. (default "test")
+      --environment string          Yavin environment: test or prod. (default "prod")
   -h, --help                        help for snapi
   -k, --key string                  API key file.
   -n, --note-list string            A comma-separated list of email addresses to add to the work note watch list for this record. This is for all internal (i.e., non-customer) facing communications and notes.
