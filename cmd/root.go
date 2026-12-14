@@ -18,7 +18,7 @@ import (
 	"github.com/spf13/viper"
 )
 
-var version string = "0.0.3"
+var version string = "0.1.0"
 var environment string
 var KeyFile string
 var RecordNumber string

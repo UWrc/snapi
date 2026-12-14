@@ -6,11 +6,10 @@
 
 # snapi
 
-Automation for the Service Now API (i.e., UW Connect). This is a proof-of-concept tool for automating our interaction with UW Connect. The first use case was to run a command on the infrastructure then automatically capture STDOUT and STDERR in the Work Notes.
+Snapi is a command-line tool that automates UW Connect updates by running infrastructure commands and posting their standard output and standard error to the Work Notes of an existing request (REQ) via API.
 
-Additional details about the Service Now API can be found [here](https://uwconnect.uw.edu/kb_view.do?sysparm_article=KB0025022) for changes (e.g., REQ, CHG, INC) and [here](https://uw.service-now.com/now/nav/ui/classic/params/target/kb_view.do%3Fsysparm_article%3DKB0032495) for billing.
-
-See also the [UW Connect knowledge base article](https://uwconnect.uw.edu/kb?id=kb_article_view&sys_kb_id=ad5d6b9c9345c3104830f5aadd03d696).
+## API
+Additional details about the UW Connect Simple Record Creation API can be found [here](https://uwconnect.uw.edu/kb?id=kb_article_view&sys_kb_id=ad5d6b9c9345c3104830f5aadd03d696).
 
 ## API Keys
 
@@ -18,28 +17,11 @@ Create a `.snapi` file in the same location as the executable. This is a dot env
 
 ## Usage
 
-Run `snapi -h` for additional information. `snapi` is available on `klone-head01`.
-
-The Yavin 8.0 PROD endpoint is selected by default. Use `--environment test`
-with TEST credentials to select the TEST endpoint. Only existing REQ records
-are supported.
-
-Work notes are limited to 8,000 Unicode code points, including formatting and
-command context. If the generated note exceeds this limit, the command has
-already run, but no record update is sent. The server's character-counting
-rules have not yet been verified. Command context and output use ServiceNow's
-`[code]`-wrapped HTML formatting with separate stdout and stderr sections.
-
-Use `--response-log-dir DIR` before the command to save the HTTP status and
-raw API response in a new file. The directory is created if needed; new
-directories and files are owner-only. Logs may contain sensitive record data.
-If the directory or log file cannot be created, no API request is sent, though
-the command may already have run. The response log is not written when no
-response is received.
+Run `snapi -h` for additional information.
 
 ```bash
 $ snapi -h
-snapi v0.0.3: A command line tool to interact with the ServiceNow API.
+snapi v0.1.0: A command line tool to interact with the ServiceNow API.
 
 Usage:
   snapi [flags] [command]
@@ -58,8 +40,34 @@ Flags:
 $ 
 ```
 
+## Notes
+
+The Yavin 8.0 PROD endpoint is selected by default. Use `--environment test`
+with TEST credentials to select the TEST endpoint. Only existing REQ records
+are supported.
+
+Work notes are limited to 8,000 Unicode code points, including formatting and
+command context. If the generated note exceeds this limit, the command has
+already run, but no record update is sent. The server's character-counting
+rules have not yet been verified. Command context and output use ServiceNow's
+`[code]`-wrapped HTML formatting with separate stdout and stderr sections.
+
+Use `--response-log-dir DIR` before the command to save the HTTP status and
+raw API response in a new file. The directory is created if needed; new
+directories and files are owner-only. Logs may contain sensitive record data.
+If the directory or log file cannot be created, no API request is sent, though
+the command may already have run. The response log is not written when no
+response is received.
+
+## Version History
+
+See the [changelog](CHANGELOG.md) for version history.
+
 ## Future Stuff
 
 * Add a `--dry-run` option to the `snapi` command to test without making changes.
 * There are probably some other bugs and features to poke at.
 * Address some billing automation?
+* Support pipe operator within command 
+
+
