@@ -56,7 +56,6 @@ Pass the **ID** or exact **Value** to `--close-code`, not the display **Label**.
 With the initial configuration, `--close-code 7` and
 `--close-code 'Solved (Permanently)'` send the same value to Yavin.
 Run `snapi close-codes` to print the list without credentials or an API request.
-The headers are colored in interactive terminals; set `NO_COLOR=1` to disable color.
 
 | ID | Value | Label |
 | ---: | --- | --- |
@@ -71,6 +70,10 @@ The headers are colored in interactive terminals; set `NO_COLOR=1` to disable co
 | 9 | Transferred | Transferred |
 
 ```bash
+# Use the numeric ID from the default list:
+snapi -r REQ123 -s r --close-code 7 --comments 'Resolved after verification.'
+
+# Or use the exact API value:
 snapi -r REQ123 -s r --close-code 'Solved (Permanently)' --comments 'Resolved after verification.'
 ```
 
