@@ -49,6 +49,8 @@ func TestRequestPayloadJSON(t *testing.T) {
 	}
 	payload.WorkNotes = "notes"
 	payload.AssignedTo = "user"
+	payload.CloseCode = "sample-code"
+	payload.Comments = "Sample public comment"
 	payload.CommentWatch = "watch@example.com"
 	payload.NoteWatch = "notes@example.com"
 	data, err := json.Marshal(payload)
@@ -64,6 +66,7 @@ func TestRequestPayloadJSON(t *testing.T) {
 		"configurationItem": "High Performance Computing (Hyak)",
 		"state":             float64(2),
 		"workNotes":         "notes", "assignedTo": "user",
+		"closeCode": "sample-code", "comments": "Sample public comment",
 		"watchList": "watch@example.com", "workNotesList": "notes@example.com",
 	}
 	if !reflect.DeepEqual(got, want) {

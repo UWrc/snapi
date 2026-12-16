@@ -13,11 +13,16 @@ Additional details about the UW Connect Simple Record Creation API can be found 
 
 ## API Keys
 
-Create a `.snapi` file in the same location as the executable. This is a dot env file with the `SNAPI_USERNAME` and `SNAPI_PASSWORD` variables. The credentials can be found in the team shared password manager.
+Create `~/.snapi/credentials` as a dotenv file with `SNAPI_USERNAME` and
+`SNAPI_PASSWORD`. Use `--key` to select another file. A legacy `~/.snapi`
+credentials file is migrated automatically and preserved as `~/.snapi.backup`.
+The credentials can be found in the team shared password manager.
 
 ## Usage
 
-Run `snapi -h` for additional information.
+Run `snapi -h` for the file formats and current flag defaults.
+
+### Command reference
 
 ```bash
 $ snapi -h
@@ -28,7 +33,9 @@ Usage:
 
 Flags:
   -a, --assigned-to string          A single netID or email address for the primary contact working on the record.
-  -c, --configuration-item string   Configuration item (required). (default "hyak")
+      --close-code string           Yavin close-code ID or exact value for resolving a request. (default "Solved (Permanently)")
+      --comments string             Comment visible to everyone on the ticket.
+  -c, --configuration-item string   Configuration item. (default "hyak")
       --environment string          Yavin environment: test or prod. (default "prod")
   -h, --help                        help for snapi
   -k, --key string                  API key file.
@@ -37,8 +44,81 @@ Flags:
       --response-log-dir string     Write API responses to private files in this directory.
   -s, --state string                The state of the record. Valid values are (o)pen or (r)esolved. (default "open")
   -w, --watch-list string           A comma-separated list of email addresses to add to the watch list for this record. This is for all customer facing communications.
-$ 
 ```
+
+### Resolve a request
+
+When resolving a REQ with `-s r`, supply `--comments` and use `--close-code`
+if you need to override the configured default.
+Due to a Yavin API bug, you may need to resolve the ticket manually even if
+Yavin reports success.
+Pass the **ID** or exact **Value** to `--close-code`, not the display **Label**.
+With the initial configuration, `--close-code 7` and
+`--close-code 'Solved (Permanently)'` send the same value to Yavin.
+Run `snapi close-codes` to print the list without credentials or an API request.
+The headers are colored in interactive terminals; set `NO_COLOR=1` to disable color.
+
+| ID | Value | Label |
+| ---: | --- | --- |
+| 1 | Closed/Resolved by Caller | Customer Resolved |
+| 2 | Converted | Converted |
+| 3 | Merged | Merged |
+| 4 | Not Solved (Not Reproducible) | Cancelled |
+| 5 | Not Solved (Will Not Fix) | Incomplete |
+| 6 | Rejected | Rejected |
+| 7 | Solved (Permanently) | Complete |
+| 8 | Solved (Work Around) | Redirected |
+| 9 | Transferred | Transferred |
+
+```bash
+snapi -r REQ123 -s r --close-code 'Solved (Permanently)' --comments 'Resolved after verification.'
+```
+
+Comments are visible to everyone on the ticket. Command output is captured
+separately as Work Notes, never copied into comments.
+
+### Capture pipeline output
+
+Pass the whole pipeline to `sh -c` so snapi captures the filtered output in
+Work Notes. An unquoted `|` would be handled by the calling shell outside snapi.
+
+```bash
+snapi -r REQ123 -- sh -c 'ls -la | grep -F file.txt'
+```
+
+### Configure defaults
+
+On first run, snapi creates `~/.snapi/config` as JSON. It has two sections:
+`configurationItems` maps CLI aliases to UW Connect display names, and
+`closeCodes` maps Yavin close-code values to their display labels. In each
+section, `default` must match a key in `values`.
+
+Close-code numbers are assigned alphabetically by API value. Adding or removing
+values can change the numbers, so use the exact value in scripts. An `ids`
+section from an older config is ignored and can be removed.
+
+To make Tillicum the default CI, change `configurationItems.default` from
+`"hyak"` to `"tillicum"`. Edit just that line in the existing file; keep
+the other CI entries and the `closeCodes` section. The CI section should
+look like this:
+
+```json
+"configurationItems": {
+  "default": "tillicum",
+  "values": {
+    "hyak": "High Performance Computing (Hyak)",
+    "tillicum": "Tillicum",
+    "kopah": "Kopah",
+    "lolo": "Shared Central File System (lolo)"
+  }
+}
+```
+
+Run `snapi -h` to confirm that `--configuration-item` now shows `tillicum`
+as the default. You can still override it for one request with `-c hyak`.
+To change the default close code, edit `closeCodes.default` the same way.
+Its initial value is `Solved (Permanently)`, and it applies only when resolving
+a request.
 
 ## Notes
 
@@ -68,6 +148,5 @@ See the [changelog](CHANGELOG.md) for version history.
 * Add a `--dry-run` option to the `snapi` command to test without making changes.
 * There are probably some other bugs and features to poke at.
 * Address some billing automation?
-* Support pipe operator within command 
 
 
