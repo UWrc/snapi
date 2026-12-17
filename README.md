@@ -18,6 +18,14 @@ Create `~/.snapi/credentials` as a dotenv file with `SNAPI_USERNAME` and
 credentials file is migrated automatically and preserved as `~/.snapi.backup`.
 The credentials can be found in the team shared password manager.
 
+## Build and install
+
+Run `make` to build the local executable or `make install` to build and install
+it at `/usr/local/sbin/snapi`. The default directory may require elevated
+permissions. For a user-writable location, run `make install BINDIR="$HOME/.local/bin"`.
+Makefile builds skip Git metadata stamping so installation does not require
+access to the checkout's Git status.
+
 ## Usage
 
 Run `snapi -h` for the file formats and current flag defaults.
