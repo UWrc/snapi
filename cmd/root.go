@@ -17,6 +17,7 @@ import (
 	"strconv"
 	"strings"
 	"text/tabwriter"
+	"time"
 	"unicode/utf8"
 
 	"github.com/spf13/cobra"
@@ -24,7 +25,7 @@ import (
 	"golang.org/x/term"
 )
 
-var version string = "0.1.0"
+var version string = "0.1.1"
 var environment string
 var KeyFile string
 var RecordNumber string
@@ -164,11 +165,13 @@ func checkYavinResponse(resp *http.Response, responseLog io.Writer) error {
 var rootCmd = &cobra.Command{
 	Use:   "snapi [flags] [command]",
 	Short: fmt.Sprintf("snapi v%s: A command line tool to interact with the ServiceNow API.", version),
-	Long: `Update an existing UW Connect request.
+	Long: fmt.Sprintf(`snapi v%s: A command line tool to interact with the ServiceNow API.
+
+Update an existing UW Connect request.
 
 Configuration: ~/.snapi/config is JSON with "closeCodes" and
 "configurationItems" sections. Each has a "default" key and a "values" object.
-, map API values to display labels. For CIs, map CLI aliases
+For close codes, map API values to display labels. For CIs, map CLI aliases
 to UW Connect display names. For example:
   {"closeCodes":{"default":"Solved (Permanently)","values":{"Solved (Permanently)":"Complete"}},
    "configurationItems":{"default":"hyak","values":{"hyak":"High Performance Computing (Hyak)"}}}
@@ -178,7 +181,7 @@ Numbers follow alphabetical value order and can change when values change.
 
 Credentials: ~/.snapi/credentials (or --key) is a dotenv file with
 SNAPI_USERNAME=<username> and SNAPI_PASSWORD=<password> on separate lines.
-A legacy ~/.snapi file is migrated with a private ~/.snapi.backup copy.`,
+A legacy ~/.snapi file is migrated with a private ~/.snapi.backup copy.`, version),
 	Args: cobra.ArbitraryArgs,
 	PreRunE: func(cmd *cobra.Command, args []string) error {
 		return GetCredentials()
@@ -229,13 +232,16 @@ A legacy ~/.snapi file is migrated with a private ~/.snapi.backup copy.`,
 		req.SetBasicAuth(username, password)
 
 		var responseLog *os.File
+		var logEntry bytes.Buffer
 		if responseLogDir != "" {
 			if err := os.MkdirAll(responseLogDir, 0700); err != nil {
 				return fmt.Errorf("create response log directory (request not sent; command may already have run): %w", err)
 			}
-			responseLog, err = os.CreateTemp(responseLogDir, "yavin-response-*.log")
+			now := time.Now()
+			logPath := filepath.Join(responseLogDir, "yavin-response-"+now.Format(time.DateOnly)+".log")
+			responseLog, err = os.OpenFile(logPath, os.O_WRONLY|os.O_CREATE|os.O_APPEND, 0600)
 			if err != nil {
-				return fmt.Errorf("create response log (request not sent; command may already have run): %w", err)
+				return fmt.Errorf("open response log (request not sent; command may already have run): %w", err)
 			}
 			fmt.Fprintf(cmd.ErrOrStderr(), "Response log: %s\n", responseLog.Name())
 			defer func() {
@@ -243,6 +249,18 @@ A legacy ~/.snapi file is migrated with a private ~/.snapi.backup copy.`,
 					runErr = errors.Join(runErr, fmt.Errorf("close response log %s: %w", responseLog.Name(), err))
 				}
 			}()
+			info, err := responseLog.Stat()
+			if err != nil {
+				return fmt.Errorf("check response log (request not sent): %w", err)
+			}
+			if !info.Mode().IsRegular() || info.Mode().Perm()&0077 != 0 {
+				return fmt.Errorf("response log %s must be a private regular file (request not sent)", logPath)
+			}
+			command, err := json.Marshal(os.Args)
+			if err != nil {
+				return fmt.Errorf("encode command for response log (request not sent): %w", err)
+			}
+			fmt.Fprintf(&logEntry, "Timestamp: %s\nCommand: %s\nRequest JSON: %s\n", now.Format(time.RFC3339Nano), command, payloadBytes)
 		}
 
 		// Send the API call
@@ -255,9 +273,16 @@ A legacy ~/.snapi file is migrated with a private ~/.snapi.backup copy.`,
 
 		var logWriter io.Writer
 		if responseLog != nil {
-			logWriter = responseLog
+			logWriter = &logEntry
 		}
-		if err := checkYavinResponse(resp, logWriter); err != nil {
+		err = checkYavinResponse(resp, logWriter)
+		if responseLog != nil {
+			logEntry.WriteString("\n\n")
+			if _, writeErr := responseLog.Write(logEntry.Bytes()); writeErr != nil {
+				err = errors.Join(err, fmt.Errorf("append response log (record update may have occurred): %w", writeErr))
+			}
+		}
+		if err != nil {
 			return err
 		}
 		if _, err := fmt.Fprintf(cmd.OutOrStdout(), "%s: Yavin reported success (HTTP %s, Yavin status 200).\n", RecordNumber, resp.Status); err != nil {
@@ -341,7 +366,7 @@ func init() {
 	rootCmd.AddCommand(closeCodesCmd)
 	rootCmd.PersistentFlags().StringVarP(&KeyFile, "key", "k", "", "API key file.")
 	rootCmd.PersistentFlags().StringVar(&environment, "environment", "prod", "Yavin environment: test or prod.")
-	rootCmd.PersistentFlags().StringVar(&responseLogDir, "response-log-dir", "", "Write API responses to private files in this directory.")
+	rootCmd.PersistentFlags().StringVar(&responseLogDir, "response-log-dir", "", "Append API requests and responses to a private daily log in this directory.")
 	rootCmd.PersistentFlags().StringVarP(&CI, "configuration-item", "c", config.ConfigurationItems.Default, "Configuration item.")
 	rootCmd.PersistentFlags().StringVarP(&AssignedTo, "assigned-to", "a", "", "A single netID or email address for the primary contact working on the record.")
 	rootCmd.PersistentFlags().StringVar(&closeCode, "close-code", config.CloseCodes.Default, "Yavin close-code ID or exact value for resolving a request.")

@@ -13,6 +13,7 @@ import (
 	"strings"
 	"testing"
 	"testing/iotest"
+	"time"
 
 	"github.com/spf13/viper"
 )
@@ -307,14 +308,27 @@ func TestResponseLogDirectory(t *testing.T) {
 	responseLogDir = filepath.Join(t.TempDir(), "logs")
 	const body = `{"result":{"statusCode":"200","message":{"Record":{"Number":"REQ123"}}}}`
 	sent := 0
+	var requests []string
+	oldArgs := os.Args
+	t.Cleanup(func() { os.Args = oldArgs })
+	os.Args = []string{"snapi", "--environment", "test", "-r", "REQ123", "--response-log-dir", responseLogDir}
+	command, err := json.Marshal(os.Args)
+	if err != nil {
+		t.Fatal(err)
+	}
 	http.DefaultTransport = roundTripFunc(func(req *http.Request) (*http.Response, error) {
 		sent++
 		var payload Payload
-		if err := json.NewDecoder(req.Body).Decode(&payload); err != nil {
+		raw, err := io.ReadAll(req.Body)
+		if err != nil {
+			t.Fatal(err)
+		}
+		requests = append(requests, string(raw))
+		if err := json.Unmarshal(raw, &payload); err != nil {
 			t.Fatalf("decode request: %v", err)
 		}
-		if !strings.Contains(payload.WorkNotes, "TEST") {
-			t.Errorf("work notes do not contain command output: %q", payload.WorkNotes)
+		if payload.WorkNotes != "" {
+			t.Errorf("unexpected work notes without a wrapped command: %q", payload.WorkNotes)
 		}
 		return &http.Response{
 			StatusCode: 200, Status: "200 OK",
@@ -323,7 +337,7 @@ func TestResponseLogDirectory(t *testing.T) {
 	})
 
 	for i := 0; i < 2; i++ {
-		if err := rootCmd.RunE(rootCmd, []string{"echo", "TEST"}); err != nil {
+		if err := rootCmd.RunE(rootCmd, nil); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -331,8 +345,8 @@ func TestResponseLogDirectory(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(entries) != 2 || sent != 2 {
-		t.Fatalf("got %d logs and %d requests, want 2 of each", len(entries), sent)
+	if len(entries) != 1 || sent != 2 {
+		t.Fatalf("got %d logs and %d requests, want 1 log and 2 requests", len(entries), sent)
 	}
 	for _, entry := range entries {
 		path := filepath.Join(responseLogDir, entry.Name())
@@ -347,8 +361,20 @@ func TestResponseLogDirectory(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if string(data) != "HTTP 200 OK\n\n"+body {
-			t.Errorf("unexpected response log: %s", data)
+		records := strings.Split(strings.TrimSuffix(string(data), "\n\n"), "\n\nTimestamp: ")
+		if len(records) != 2 {
+			t.Fatalf("expected two entries, got %d", len(records))
+		}
+		for i, record := range records {
+			timestamp, contents, _ := strings.Cut(strings.TrimPrefix(record, "Timestamp: "), "\n")
+			when, err := time.Parse(time.RFC3339Nano, timestamp)
+			if err != nil || entry.Name() != "yavin-response-"+when.Format(time.DateOnly)+".log" {
+				t.Fatalf("timestamp %q does not match daily log %s: %v", timestamp, entry.Name(), err)
+			}
+			want := "Command: " + string(command) + "\nRequest JSON: " + requests[i] + "\nHTTP 200 OK\n\n" + body
+			if contents != want {
+				t.Errorf("unexpected log entry: %s", contents)
+			}
 		}
 	}
 

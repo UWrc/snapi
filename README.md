@@ -26,7 +26,7 @@ Run `snapi -h` for the file formats and current flag defaults.
 
 ```bash
 $ snapi -h
-snapi v0.1.0: A command line tool to interact with the ServiceNow API.
+snapi v0.1.1: A command line tool to interact with the ServiceNow API.
 
 Usage:
   snapi [flags] [command]
@@ -41,7 +41,7 @@ Flags:
   -k, --key string                  API key file.
   -n, --note-list string            A comma-separated list of email addresses to add to the work note watch list for this record. This is for all internal (i.e., non-customer) facing communications and notes.
   -r, --record string               Service Now REQ record number (required).
-      --response-log-dir string     Write API responses to private files in this directory.
+      --response-log-dir string     Append API requests and responses to a private daily log in this directory.
   -s, --state string                The state of the record. Valid values are (o)pen or (r)esolved. (default "open")
   -w, --watch-list string           A comma-separated list of email addresses to add to the watch list for this record. This is for all customer facing communications.
 ```
@@ -135,12 +135,14 @@ already run, but no record update is sent. The server's character-counting
 rules have not yet been verified. Command context and output use ServiceNow's
 `[code]`-wrapped HTML formatting with separate stdout and stderr sections.
 
-Use `--response-log-dir DIR` before the command to save the HTTP status and
-raw API response in a new file. The directory is created if needed; new
-directories and files are owner-only. Logs may contain sensitive record data.
-If the directory or log file cannot be created, no API request is sent, though
-the command may already have run. The response log is not written when no
-response is received.
+Use `--response-log-dir DIR` before the command to append an entry to
+`yavin-response-YYYY-MM-DD.log` (one private file per local calendar day).
+Each entry includes a timestamp with time zone, the full snapi invocation
+(executable, flags, and any wrapped command) as a JSON argument array,
+the exact request JSON, the HTTP status, and the raw
+API response. Logs may contain sensitive command arguments and record data.
+If the log cannot be opened, no API request is sent, though the command may
+already have run. No entry is appended when no response is received.
 
 ## Version History
 
