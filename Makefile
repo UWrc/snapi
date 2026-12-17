@@ -3,7 +3,7 @@ BINDIR ?= /usr/local/sbin
 .PHONY: build install
 
 build:
-	go build -o snapi .
+	go build -buildvcs=false -o snapi .
 
 install: build
 	install -d "$(DESTDIR)$(BINDIR)"

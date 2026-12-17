@@ -23,6 +23,8 @@ The credentials can be found in the team shared password manager.
 Run `make` to build the local executable or `make install` to build and install
 it at `/usr/local/sbin/snapi`. The default directory may require elevated
 permissions. For a user-writable location, run `make install BINDIR="$HOME/.local/bin"`.
+Makefile builds skip Git metadata stamping so installation does not require
+access to the checkout's Git status.
 
 ## Usage
 
