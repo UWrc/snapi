@@ -6,39 +6,152 @@
 
 # snapi
 
-Automation for the Service Now API (i.e., UW Connect). This is a proof-of-concept tool for automating our interaction with UW Connect. The first use case was to run a command on the infrastructure then automatically capture STDOUT and STDERR in the Work Notes.
+Snapi is a command-line tool that automates UW Connect updates by running infrastructure commands and posting their standard output and standard error to the Work Notes of an existing request (REQ) via API.
 
-Additional details about the Service Now API can be found [here](https://uwconnect.uw.edu/kb_view.do?sysparm_article=KB0025022) for changes (e.g., REQ, CHG, INC) and [here](https://uw.service-now.com/now/nav/ui/classic/params/target/kb_view.do%3Fsysparm_article%3DKB0032495) for billing.
+## API
+Additional details about the UW Connect Simple Record Creation API can be found [here](https://uwconnect.uw.edu/kb?id=kb_article_view&sys_kb_id=ad5d6b9c9345c3104830f5aadd03d696).
 
 ## API Keys
 
-Create a `.snapi` file in the same location as the executable. This is a dot env file with the `SNAPI_USERNAME` and `SNAPI_PASSWORD` variables. The credentials can be found in the team shared password manager.
+Create `~/.snapi/credentials` as a dotenv file with `SNAPI_USERNAME` and
+`SNAPI_PASSWORD`. Use `--key` to select another file. A legacy `~/.snapi`
+credentials file is migrated automatically and preserved as `~/.snapi.backup`.
+The credentials can be found in the team shared password manager.
 
 ## Usage
 
-Run `snapi -h` for additional information. `snapi` is available on `klone-head01`.
+Run `snapi -h` for the file formats and current flag defaults.
+
+### Command reference
 
 ```bash
 $ snapi -h
-snapi v0.0.3: A command line tool to interact with the ServiceNow API.
+snapi v0.1.1: A command line tool to interact with the ServiceNow API.
 
 Usage:
   snapi [flags] [command]
 
 Flags:
   -a, --assigned-to string          A single netID or email address for the primary contact working on the record.
-  -c, --configuration-item string   Configuration item (required). (default "hyak")
+      --close-code string           Yavin close-code ID or exact value for resolving a request. (default "Solved (Permanently)")
+      --comments string             Comment visible to everyone on the ticket.
+  -c, --configuration-item string   Configuration item. (default "hyak")
+      --environment string          Yavin environment: test or prod. (default "prod")
   -h, --help                        help for snapi
   -k, --key string                  API key file.
   -n, --note-list string            A comma-separated list of email addresses to add to the work note watch list for this record. This is for all internal (i.e., non-customer) facing communications and notes.
-  -r, --record string               Service Now record number (required). Only REQs, CHGs, and INCs supported.
+  -r, --record string               Service Now REQ record number (required).
+      --response-log-dir string     Append API requests and responses to a private daily log in this directory.
   -s, --state string                The state of the record. Valid values are (o)pen or (r)esolved. (default "open")
   -w, --watch-list string           A comma-separated list of email addresses to add to the watch list for this record. This is for all customer facing communications.
-$ 
 ```
+
+### Resolve a request
+
+When resolving a REQ with `-s r`, supply `--comments` and use `--close-code`
+if you need to override the configured default.
+Due to a Yavin API bug, you may need to resolve the ticket manually even if
+Yavin reports success.
+Pass the **ID** or exact **Value** to `--close-code`, not the display **Label**.
+With the initial configuration, `--close-code 7` and
+`--close-code 'Solved (Permanently)'` send the same value to Yavin.
+Run `snapi close-codes` to print the list without credentials or an API request.
+
+| ID | Value | Label |
+| ---: | --- | --- |
+| 1 | Closed/Resolved by Caller | Customer Resolved |
+| 2 | Converted | Converted |
+| 3 | Merged | Merged |
+| 4 | Not Solved (Not Reproducible) | Cancelled |
+| 5 | Not Solved (Will Not Fix) | Incomplete |
+| 6 | Rejected | Rejected |
+| 7 | Solved (Permanently) | Complete |
+| 8 | Solved (Work Around) | Redirected |
+| 9 | Transferred | Transferred |
+
+```bash
+# Use the numeric ID from the default list:
+snapi -r REQ123 -s r --close-code 7 --comments 'Resolved after verification.'
+
+# Or use the exact API value:
+snapi -r REQ123 -s r --close-code 'Solved (Permanently)' --comments 'Resolved after verification.'
+```
+
+Comments are visible to everyone on the ticket. Command output is captured
+separately as Work Notes, never copied into comments.
+
+### Capture pipeline output
+
+Pass the whole pipeline to `sh -c` so snapi captures the filtered output in
+Work Notes. An unquoted `|` would be handled by the calling shell outside snapi.
+
+```bash
+snapi -r REQ123 -- sh -c 'ls -la | grep -F file.txt'
+```
+
+### Configure defaults
+
+On first run, snapi creates `~/.snapi/config` as JSON. It has two sections:
+`configurationItems` maps CLI aliases to UW Connect display names, and
+`closeCodes` maps Yavin close-code values to their display labels. In each
+section, `default` must match a key in `values`.
+
+Close-code numbers are assigned alphabetically by API value. Adding or removing
+values can change the numbers, so use the exact value in scripts. An `ids`
+section from an older config is ignored and can be removed.
+
+To make Tillicum the default CI, change `configurationItems.default` from
+`"hyak"` to `"tillicum"`. Edit just that line in the existing file; keep
+the other CI entries and the `closeCodes` section. The CI section should
+look like this:
+
+```json
+"configurationItems": {
+  "default": "tillicum",
+  "values": {
+    "hyak": "High Performance Computing (Hyak)",
+    "tillicum": "Tillicum",
+    "kopah": "Kopah",
+    "lolo": "Shared Central File System (lolo)"
+  }
+}
+```
+
+Run `snapi -h` to confirm that `--configuration-item` now shows `tillicum`
+as the default. You can still override it for one request with `-c hyak`.
+To change the default close code, edit `closeCodes.default` the same way.
+Its initial value is `Solved (Permanently)`, and it applies only when resolving
+a request.
+
+## Notes
+
+The Yavin 8.0 PROD endpoint is selected by default. Use `--environment test`
+with TEST credentials to select the TEST endpoint. Only existing REQ records
+are supported.
+
+Work notes are limited to 8,000 Unicode code points, including formatting and
+command context. If the generated note exceeds this limit, the command has
+already run, but no record update is sent. The server's character-counting
+rules have not yet been verified. Command context and output use ServiceNow's
+`[code]`-wrapped HTML formatting with separate stdout and stderr sections.
+
+Use `--response-log-dir DIR` before the command to append an entry to
+`yavin-response-YYYY-MM-DD.log` (one private file per local calendar day).
+Each entry includes a timestamp with time zone, the full snapi invocation
+(executable, flags, and any wrapped command) as a JSON argument array,
+the exact request JSON, the HTTP status, and the raw
+API response. Logs may contain sensitive command arguments and record data.
+If the log cannot be opened, no API request is sent, though the command may
+already have run. No entry is appended when no response is received.
+
+## Version History
+
+See the [changelog](CHANGELOG.md) for version history.
 
 ## Future Stuff
 
 * Add a `--dry-run` option to the `snapi` command to test without making changes.
 * There are probably some other bugs and features to poke at.
 * Address some billing automation?
+
+
