@@ -44,10 +44,10 @@ Flags:
       --close-code string           Yavin close-code ID or exact value for resolving a request. (default "Solved (Permanently)")
       --comments string             Comment visible to everyone on the ticket.
   -c, --configuration-item string   Configuration item. (default "hyak")
-      --environment string          Yavin environment: test or prod. (default "prod")
+      --env string                  Yavin environment: test or prod. (default "prod")
   -h, --help                        help for snapi
   -k, --key string                  API key file.
-  -n, --note-list string            A comma-separated list of email addresses to add to the work note watch list for this record. This is for all internal (i.e., non-customer) facing communications and notes.
+  -n, --note-list string            Comma-separated email addresses for the internal work notes watch list.
   -r, --record string               Service Now REQ record number (required).
       --response-log-dir string     Append API requests and responses to a private daily log in this directory.
   -s, --state string                The state of the record. Valid values are (o)pen or (r)esolved. (default "open")
@@ -58,12 +58,14 @@ Flags:
 
 When resolving a REQ with `-s r`, supply `--comments` and use `--close-code`
 if you need to override the configured default.
-Due to a Yavin API bug, you may need to resolve the ticket manually even if
-Yavin reports success.
+Verify the resulting state in UW Connect; Yavin's success response does not
+confirm that the state was saved.
 Pass the **ID** or exact **Value** to `--close-code`, not the display **Label**.
 With the initial configuration, `--close-code 7` and
 `--close-code 'Solved (Permanently)'` send the same value to Yavin.
 Run `snapi close-codes` to print the list without credentials or an API request.
+The table marks the configured default with `(default)`; omit that marker when
+passing the value to `--close-code`.
 
 | ID | Value | Label |
 | ---: | --- | --- |
@@ -73,7 +75,7 @@ Run `snapi close-codes` to print the list without credentials or an API request.
 | 4 | Not Solved (Not Reproducible) | Cancelled |
 | 5 | Not Solved (Will Not Fix) | Incomplete |
 | 6 | Rejected | Rejected |
-| 7 | Solved (Permanently) | Complete |
+| 7 | Solved (Permanently) (default) | Complete |
 | 8 | Solved (Work Around) | Redirected |
 | 9 | Transferred | Transferred |
 
@@ -96,6 +98,26 @@ Work Notes. An unquoted `|` would be handled by the calling shell outside snapi.
 ```bash
 snapi -r REQ123 -- sh -c 'ls -la | grep -F file.txt'
 ```
+
+### Interactive commands
+
+Snapi forwards its standard input to the wrapped command and continues to
+display and capture the command's stdout and stderr in Work Notes. Input typed
+at a prompt is not recorded directly; if the wrapped command echoes input to
+stdout or stderr, that output is captured as usual.
+
+Snapi does not create a PTY. Commands that read from inherited stdin may work
+from an interactive terminal, but programs that require a PTY or terminal
+control features are not supported. Snapi also does not arrange for Ansible or
+another provisioning workflow to relay operator input. Before integrating an
+interactive program such as `nanitch`, verify its actual prompt and accepted
+answers in that workflow; snapi does not define or validate them.
+
+If a wrapped command cannot start or exits unsuccessfully, snapi still attempts
+the ticket update with the output collected so far, provided the work notes
+pass validation and request setup succeeds. It reports the command failure
+after a successful ticket update, and reports both failures if the ticket
+update also fails.
 
 ### Configure defaults
 
@@ -133,7 +155,7 @@ a request.
 
 ## Notes
 
-The Yavin 8.0 PROD endpoint is selected by default. Use `--environment test`
+The Yavin 8.0 PROD endpoint is selected by default. Use `--env test`
 with TEST credentials to select the TEST endpoint. Only existing REQ records
 are supported.
 
@@ -142,6 +164,15 @@ command context. If the generated note exceeds this limit, the command has
 already run, but no record update is sent. The server's character-counting
 rules have not yet been verified. Command context and output use ServiceNow's
 `[code]`-wrapped HTML formatting with separate stdout and stderr sections.
+
+`snapi` sends `"state":"2"` (Open) or `"state":"6"` (Resolved) by default.
+These strings changed the state in PROD testing; JSON integers did not, despite
+the Yavin 8.0 field table documenting an integer.
+Run `scripts/test-yavin-open.sh REQ_NUMBER` to test Open on a disposable TEST
+request. Add `--resolved` before the REQ number to test Resolved with the
+configured default close code. For an authorized disposable PROD request, put
+`--prod` first. The script immediately sends one update with a comment; verify
+the resulting state in UW Connect.
 
 Use `--response-log-dir DIR` before the command to append an entry to
 `yavin-response-YYYY-MM-DD.log` (one private file per local calendar day).
