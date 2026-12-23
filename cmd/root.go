@@ -342,7 +342,11 @@ var closeCodesCmd = &cobra.Command{
 			return err
 		}
 		for i, value := range sortedCloseCodes(config.CloseCodes.Values) {
-			if _, err := fmt.Fprintf(table, "%d\t%s\t%s\n", i+1, value, config.CloseCodes.Values[value]); err != nil {
+			displayValue := value
+			if value == config.CloseCodes.Default {
+				displayValue += " (default)"
+			}
+			if _, err := fmt.Fprintf(table, "%d\t%s\t%s\n", i+1, displayValue, config.CloseCodes.Values[value]); err != nil {
 				return err
 			}
 		}
@@ -373,7 +377,7 @@ func init() {
 	rootCmd.PersistentFlags().StringVar(&closeCode, "close-code", config.CloseCodes.Default, "Yavin close-code ID or exact value for resolving a request.")
 	rootCmd.PersistentFlags().StringVar(&comments, "comments", "", "Comment visible to everyone on the ticket.")
 	rootCmd.PersistentFlags().StringVarP(&CommentWatch, "watch-list", "w", "", "A comma-separated list of email addresses to add to the watch list for this record. This is for all customer facing communications.")
-	rootCmd.PersistentFlags().StringVarP(&NoteWatch, "note-list", "n", "", "A comma-separated list of email addresses to add to the work note watch list for this record. This is for all internal (i.e., non-customer) facing communications and notes.")
+	rootCmd.PersistentFlags().StringVarP(&NoteWatch, "note-list", "n", "", "Comma-separated email addresses for the internal work notes watch list.")
 	rootCmd.PersistentFlags().StringVarP(&state, "state", "s", "open", "The state of the record. Valid values are (o)pen or (r)esolved.")
 
 	rootCmd.Flags().StringVarP(&RecordNumber, "record", "r", "", "Service Now REQ record number (required).")

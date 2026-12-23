@@ -47,7 +47,7 @@ Flags:
       --env string                  Yavin environment: test or prod. (default "prod")
   -h, --help                        help for snapi
   -k, --key string                  API key file.
-  -n, --note-list string            A comma-separated list of email addresses to add to the work note watch list for this record. This is for all internal (i.e., non-customer) facing communications and notes.
+  -n, --note-list string            Comma-separated email addresses for the internal work notes watch list.
   -r, --record string               Service Now REQ record number (required).
       --response-log-dir string     Append API requests and responses to a private daily log in this directory.
   -s, --state string                The state of the record. Valid values are (o)pen or (r)esolved. (default "open")
@@ -64,6 +64,8 @@ Pass the **ID** or exact **Value** to `--close-code`, not the display **Label**.
 With the initial configuration, `--close-code 7` and
 `--close-code 'Solved (Permanently)'` send the same value to Yavin.
 Run `snapi close-codes` to print the list without credentials or an API request.
+The table marks the configured default with `(default)`; omit that marker when
+passing the value to `--close-code`.
 
 | ID | Value | Label |
 | ---: | --- | --- |
@@ -73,7 +75,7 @@ Run `snapi close-codes` to print the list without credentials or an API request.
 | 4 | Not Solved (Not Reproducible) | Cancelled |
 | 5 | Not Solved (Will Not Fix) | Incomplete |
 | 6 | Rejected | Rejected |
-| 7 | Solved (Permanently) | Complete |
+| 7 | Solved (Permanently) (default) | Complete |
 | 8 | Solved (Work Around) | Redirected |
 | 9 | Transferred | Transferred |
 
