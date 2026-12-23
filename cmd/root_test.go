@@ -43,6 +43,28 @@ func TestYavinURL(t *testing.T) {
 	}
 }
 
+func TestRequestPayloadStringState(t *testing.T) {
+	for _, state := range []int{2, 6} {
+		payload := Payload{Type: "REQ", RecordNumber: "REQ123", State: state}
+		data, err := json.Marshal(payload)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var got struct {
+			Type         string `json:"type"`
+			RecordNumber string `json:"recordNumber"`
+			State        string `json:"state"`
+		}
+		if err := json.Unmarshal(data, &got); err != nil {
+			t.Fatal(err)
+		}
+		if got.Type != payload.Type || got.RecordNumber != payload.RecordNumber ||
+			(state == 2 && got.State != "2") || (state == 6 && got.State != "6") {
+			t.Errorf("unexpected payload for state %d: %s", state, data)
+		}
+	}
+}
+
 func TestRequestPayloadJSON(t *testing.T) {
 	payload, err := newRequestPayload("REQ123", "hyak", "open")
 	if err != nil {
@@ -65,7 +87,7 @@ func TestRequestPayloadJSON(t *testing.T) {
 	want := map[string]interface{}{
 		"type": "REQ", "recordNumber": "REQ123",
 		"configurationItem": "High Performance Computing (Hyak)",
-		"state":             float64(2),
+		"state":             "2",
 		"workNotes":         "notes", "assignedTo": "user",
 		"closeCode": "sample-code", "comments": "Sample public comment",
 		"watchList": "watch@example.com", "workNotesList": "notes@example.com",
@@ -111,7 +133,7 @@ func TestRequestPayloadOmitsEmptyOptionalFields(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := `{"type":"REQ","recordNumber":"REQ123","configurationItem":"High Performance Computing (Hyak)","state":2}`
+	want := `{"type":"REQ","recordNumber":"REQ123","configurationItem":"High Performance Computing (Hyak)","state":"2"}`
 	if string(data) != want {
 		t.Errorf("payload = %s, want %s", data, want)
 	}
@@ -311,7 +333,7 @@ func TestResponseLogDirectory(t *testing.T) {
 	var requests []string
 	oldArgs := os.Args
 	t.Cleanup(func() { os.Args = oldArgs })
-	os.Args = []string{"snapi", "--environment", "test", "-r", "REQ123", "--response-log-dir", responseLogDir}
+	os.Args = []string{"snapi", "--env", "test", "-r", "REQ123", "--response-log-dir", responseLogDir}
 	command, err := json.Marshal(os.Args)
 	if err != nil {
 		t.Fatal(err)

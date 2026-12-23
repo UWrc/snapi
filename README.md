@@ -44,7 +44,7 @@ Flags:
       --close-code string           Yavin close-code ID or exact value for resolving a request. (default "Solved (Permanently)")
       --comments string             Comment visible to everyone on the ticket.
   -c, --configuration-item string   Configuration item. (default "hyak")
-      --environment string          Yavin environment: test or prod. (default "prod")
+      --env string                  Yavin environment: test or prod. (default "prod")
   -h, --help                        help for snapi
   -k, --key string                  API key file.
   -n, --note-list string            A comma-separated list of email addresses to add to the work note watch list for this record. This is for all internal (i.e., non-customer) facing communications and notes.
@@ -58,8 +58,8 @@ Flags:
 
 When resolving a REQ with `-s r`, supply `--comments` and use `--close-code`
 if you need to override the configured default.
-Due to a Yavin API bug, you may need to resolve the ticket manually even if
-Yavin reports success.
+Verify the resulting state in UW Connect; Yavin's success response does not
+confirm that the state was saved.
 Pass the **ID** or exact **Value** to `--close-code`, not the display **Label**.
 With the initial configuration, `--close-code 7` and
 `--close-code 'Solved (Permanently)'` send the same value to Yavin.
@@ -153,7 +153,7 @@ a request.
 
 ## Notes
 
-The Yavin 8.0 PROD endpoint is selected by default. Use `--environment test`
+The Yavin 8.0 PROD endpoint is selected by default. Use `--env test`
 with TEST credentials to select the TEST endpoint. Only existing REQ records
 are supported.
 
@@ -162,6 +162,15 @@ command context. If the generated note exceeds this limit, the command has
 already run, but no record update is sent. The server's character-counting
 rules have not yet been verified. Command context and output use ServiceNow's
 `[code]`-wrapped HTML formatting with separate stdout and stderr sections.
+
+`snapi` sends `"state":"2"` (Open) or `"state":"6"` (Resolved) by default.
+These strings changed the state in PROD testing; JSON integers did not, despite
+the Yavin 8.0 field table documenting an integer.
+Run `scripts/test-yavin-open.sh REQ_NUMBER` to test Open on a disposable TEST
+request. Add `--resolved` before the REQ number to test Resolved with the
+configured default close code. For an authorized disposable PROD request, put
+`--prod` first. The script immediately sends one update with a comment; verify
+the resulting state in UW Connect.
 
 Use `--response-log-dir DIR` before the command to append an entry to
 `yavin-response-YYYY-MM-DD.log` (one private file per local calendar day).

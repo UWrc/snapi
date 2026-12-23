@@ -42,7 +42,7 @@ type Payload struct {
 	Type         string `json:"type"`
 	RecordNumber string `json:"recordNumber"`
 	CI           string `json:"configurationItem"`
-	State        int    `json:"state"`
+	State        int    `json:"state,string"`
 	WorkNotes    string `json:"workNotes,omitempty"`
 	AssignedTo   string `json:"assignedTo,omitempty"`
 	CloseCode    string `json:"closeCode,omitempty"`
@@ -293,10 +293,6 @@ A legacy ~/.snapi file is migrated with a private ~/.snapi.backup copy.`, versio
 		if _, err := fmt.Fprintf(cmd.OutOrStdout(), "%s: Yavin reported success (HTTP %s, Yavin status 200).\n", RecordNumber, resp.Status); err != nil {
 			return err
 		}
-		if data.State == 6 {
-			_, err := fmt.Fprintln(cmd.ErrOrStderr(), "Note: Due to a Yavin API bug, the ticket may need to be resolved manually.")
-			return err
-		}
 		return nil
 	},
 }
@@ -370,7 +366,7 @@ func init() {
 	rootCmd.CompletionOptions.DisableDefaultCmd = true
 	rootCmd.AddCommand(closeCodesCmd)
 	rootCmd.PersistentFlags().StringVarP(&KeyFile, "key", "k", "", "API key file.")
-	rootCmd.PersistentFlags().StringVar(&environment, "environment", "prod", "Yavin environment: test or prod.")
+	rootCmd.PersistentFlags().StringVar(&environment, "env", "prod", "Yavin environment: test or prod.")
 	rootCmd.PersistentFlags().StringVar(&responseLogDir, "response-log-dir", "", "Append API requests and responses to a private daily log in this directory.")
 	rootCmd.PersistentFlags().StringVarP(&CI, "configuration-item", "c", config.ConfigurationItems.Default, "Configuration item.")
 	rootCmd.PersistentFlags().StringVarP(&AssignedTo, "assigned-to", "a", "", "A single netID or email address for the primary contact working on the record.")
