@@ -97,6 +97,26 @@ Work Notes. An unquoted `|` would be handled by the calling shell outside snapi.
 snapi -r REQ123 -- sh -c 'ls -la | grep -F file.txt'
 ```
 
+### Interactive commands
+
+Snapi forwards its standard input to the wrapped command and continues to
+display and capture the command's stdout and stderr in Work Notes. Input typed
+at a prompt is not recorded directly; if the wrapped command echoes input to
+stdout or stderr, that output is captured as usual.
+
+Snapi does not create a PTY. Commands that read from inherited stdin may work
+from an interactive terminal, but programs that require a PTY or terminal
+control features are not supported. Snapi also does not arrange for Ansible or
+another provisioning workflow to relay operator input. Before integrating an
+interactive program such as `nanitch`, verify its actual prompt and accepted
+answers in that workflow; snapi does not define or validate them.
+
+If a wrapped command cannot start or exits unsuccessfully, snapi still attempts
+the ticket update with the output collected so far, provided the work notes
+pass validation and request setup succeeds. It reports the command failure
+after a successful ticket update, and reports both failures if the ticket
+update also fails.
+
 ### Configure defaults
 
 On first run, snapi creates `~/.snapi/config` as JSON. It has two sections:

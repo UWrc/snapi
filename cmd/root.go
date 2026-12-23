@@ -187,6 +187,11 @@ A legacy ~/.snapi file is migrated with a private ~/.snapi.backup copy.`, versio
 		return GetCredentials()
 	},
 	RunE: func(cmd *cobra.Command, args []string) (runErr error) {
+		var commandErr error
+		defer func() {
+			runErr = errors.Join(runErr, commandErr)
+		}()
+
 		url, err := yavinURL(environment)
 		if err != nil {
 			return err
@@ -208,7 +213,7 @@ A legacy ~/.snapi file is migrated with a private ~/.snapi.backup copy.`, versio
 
 		WorkNotes := ""
 		if len(args) > 0 {
-			WorkNotes = GetWorkNotes(args)
+			WorkNotes, commandErr = GetWorkNotes(args, cmd.InOrStdin(), cmd.OutOrStdout(), cmd.ErrOrStderr())
 		}
 		if err := validateWorkNotes(WorkNotes); err != nil {
 			return err
@@ -412,28 +417,36 @@ func workNotesText(s string) string {
 	return strings.ReplaceAll(html.EscapeString(s), "[", "&#91;")
 }
 
-func GetWorkNotes(args []string) string {
+func GetWorkNotes(args []string, stdin io.Reader, stdout, stderr io.Writer) (string, error) {
 	// Get context of command being run.
 	user, _ := user.Current()
 	hostname, _ := os.Hostname()
 	cwd, _ := os.Getwd()
 
-	// STDOUT buffer
 	var stdoutBuf bytes.Buffer
-	stdoutWriter := io.MultiWriter(os.Stdout, &stdoutBuf)
-
-	// STDERR buffer
+	stdoutWriter := io.MultiWriter(stdout, &stdoutBuf)
 	var stderrBuf bytes.Buffer
-	stderrWriter := io.MultiWriter(os.Stderr, &stderrBuf)
+	stderrWriter := io.MultiWriter(stderr, &stderrBuf)
 
-	// Run command and save output.
 	cmd := exec.Command(args[0], args[1:]...)
+	cmd.Stdin = stdin
 	cmd.Stdout = stdoutWriter
 	cmd.Stderr = stderrWriter
-	cmd.Run()
+	var commandErr error
+	if err := cmd.Start(); err != nil {
+		commandErr = fmt.Errorf("start wrapped command: %w", err)
+	} else if err := cmd.Wait(); err != nil {
+		var exitErr *exec.ExitError
+		if errors.As(err, &exitErr) {
+			commandErr = fmt.Errorf("wrapped command exited with status %d: %w", exitErr.ExitCode(), err)
+		} else {
+			commandErr = fmt.Errorf("wait for wrapped command: %w", err)
+		}
+	}
 
-	return fmt.Sprintf("[code]Ran on <code>%s</code> by <code>%s</code> in <code>%s</code>.<br /><br /><b>Command: <code>%s</code></b><br /><br /><code>--- STDOUT ---</code><br /><br /><pre>%s</pre><br /><br /><code>--- STDERR ---</code><br /><br /><pre>%s</pre>[/code]",
+	notes := fmt.Sprintf("[code]Ran on <code>%s</code> by <code>%s</code> in <code>%s</code>.<br /><br /><b>Command: <code>%s</code></b><br /><br /><code>--- STDOUT ---</code><br /><br /><pre>%s</pre><br /><br /><code>--- STDERR ---</code><br /><br /><pre>%s</pre>[/code]",
 		workNotesText(hostname), workNotesText(user.Username), workNotesText(cwd), workNotesText(strings.Join(args, " ")),
 		strings.ReplaceAll(workNotesText(stdoutBuf.String()), "\n", "<br />"),
 		strings.ReplaceAll(workNotesText(stderrBuf.String()), "\n", "<br />"))
+	return notes, commandErr
 }

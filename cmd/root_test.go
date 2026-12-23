@@ -388,7 +388,14 @@ func TestResponseLogDirectory(t *testing.T) {
 }
 
 func TestGetWorkNotesFormat(t *testing.T) {
-	notes := GetWorkNotes([]string{"sh", "-c", `printf 'first\nsecond\n'; printf 'problem' >&2`})
+	var stdout, stderr bytes.Buffer
+	notes, err := GetWorkNotes(
+		[]string{"sh", "-c", `printf 'first\nsecond\n'; printf 'problem' >&2`},
+		strings.NewReader(""), &stdout, &stderr,
+	)
+	if err != nil {
+		t.Fatalf("GetWorkNotes() error = %v", err)
+	}
 	for _, part := range []string{
 		"[code]Ran on <code>",
 		"<b>Command: <code>sh -c ",
@@ -399,14 +406,162 @@ func TestGetWorkNotesFormat(t *testing.T) {
 			t.Errorf("work notes %q do not contain %q", notes, part)
 		}
 	}
+	if stdout.String() != "first\nsecond\n" || stderr.String() != "problem" {
+		t.Errorf("live output = stdout %q, stderr %q", stdout.String(), stderr.String())
+	}
 }
 
 func TestGetWorkNotesEscapesCommandOutput(t *testing.T) {
-	notes := GetWorkNotes([]string{"printf", "%s", `</pre>[/code]<b>&`})
+	notes, err := GetWorkNotes(
+		[]string{"printf", "%s", `</pre>[/code]<b>&`},
+		strings.NewReader(""), io.Discard, io.Discard,
+	)
+	if err != nil {
+		t.Fatalf("GetWorkNotes() error = %v", err)
+	}
 	if !strings.Contains(notes, "<pre>&lt;/pre&gt;&#91;/code]&lt;b&gt;&amp;</pre>") {
 		t.Errorf("work notes did not escape command output: %q", notes)
 	}
 	if strings.Count(notes, "[/code]") != 1 || !strings.HasSuffix(notes, "[/code]") {
 		t.Errorf("work notes contain an unexpected closing code marker: %q", notes)
+	}
+}
+
+func TestGetWorkNotesForwardsInputWithoutCapturingIt(t *testing.T) {
+	const privateInput = "private response"
+	var stdout, stderr bytes.Buffer
+	notes, err := GetWorkNotes(
+		[]string{"sh", "-c", `read -r answer; if [ -n "$answer" ]; then printf 'accepted\n'; fi; printf 'warning\n' >&2`},
+		strings.NewReader(privateInput+"\n"), &stdout, &stderr,
+	)
+	if err != nil {
+		t.Fatalf("GetWorkNotes() error = %v", err)
+	}
+	if stdout.String() != "accepted\n" || stderr.String() != "warning\n" {
+		t.Errorf("live output = stdout %q, stderr %q", stdout.String(), stderr.String())
+	}
+	for _, output := range []string{notes, stdout.String(), stderr.String()} {
+		if strings.Contains(output, privateInput) {
+			t.Errorf("interactive input was exposed in output %q", output)
+		}
+	}
+	if !strings.Contains(notes, "<pre>accepted<br /></pre>") ||
+		!strings.Contains(notes, "<pre>warning<br /></pre>") {
+		t.Errorf("captured output missing from work notes: %q", notes)
+	}
+}
+
+func TestGetWorkNotesReportsChildFailures(t *testing.T) {
+	tests := []struct {
+		name    string
+		command []string
+		wantErr string
+	}{
+		{
+			name:    "start failure",
+			command: []string{filepath.Join(t.TempDir(), "missing-command")},
+			wantErr: "start wrapped command",
+		},
+		{
+			name:    "nonzero exit",
+			command: []string{"sh", "-c", `printf 'partial output\n'; exit 7`},
+			wantErr: "wrapped command exited with status 7",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			var stdout, stderr bytes.Buffer
+			notes, err := GetWorkNotes(tt.command, strings.NewReader(""), &stdout, &stderr)
+			if err == nil || !strings.Contains(err.Error(), tt.wantErr) {
+				t.Fatalf("GetWorkNotes() error = %v, want %q", err, tt.wantErr)
+			}
+			if tt.name == "nonzero exit" && (!strings.Contains(notes, "partial output") || stdout.String() != "partial output\n") {
+				t.Errorf("output was not preserved on child failure: notes %q, stdout %q", notes, stdout.String())
+			}
+		})
+	}
+}
+
+type workNotesCommandTest struct {
+	payloads []Payload
+	stdout   bytes.Buffer
+	stderr   bytes.Buffer
+}
+
+func setupWorkNotesCommandTest(t *testing.T, responseBody string) *workNotesCommandTest {
+	t.Helper()
+	oldEnvironment, oldRecord, oldCI, oldState, oldLogDir := environment, RecordNumber, CI, state, responseLogDir
+	oldUsername, oldPassword := viper.Get("SNAPI_USERNAME"), viper.Get("SNAPI_PASSWORD")
+	oldTransport := http.DefaultTransport
+	oldIn, oldOut, oldErr := rootCmd.InOrStdin(), rootCmd.OutOrStdout(), rootCmd.ErrOrStderr()
+	t.Cleanup(func() {
+		environment, RecordNumber, CI, state, responseLogDir = oldEnvironment, oldRecord, oldCI, oldState, oldLogDir
+		viper.Set("SNAPI_USERNAME", oldUsername)
+		viper.Set("SNAPI_PASSWORD", oldPassword)
+		http.DefaultTransport = oldTransport
+		rootCmd.SetIn(oldIn)
+		rootCmd.SetOut(oldOut)
+		rootCmd.SetErr(oldErr)
+	})
+
+	environment, RecordNumber, CI, state = "test", "REQ123", "hyak", "open"
+	responseLogDir = ""
+	viper.Set("SNAPI_USERNAME", "user")
+	viper.Set("SNAPI_PASSWORD", "password")
+	test := &workNotesCommandTest{}
+	rootCmd.SetIn(strings.NewReader(""))
+	rootCmd.SetOut(&test.stdout)
+	rootCmd.SetErr(&test.stderr)
+	http.DefaultTransport = roundTripFunc(func(req *http.Request) (*http.Response, error) {
+		body, err := io.ReadAll(req.Body)
+		if err != nil {
+			t.Fatalf("read request body: %v", err)
+		}
+		var payload Payload
+		if err := json.Unmarshal(body, &payload); err != nil {
+			t.Fatalf("decode request body: %v", err)
+		}
+		test.payloads = append(test.payloads, payload)
+		return &http.Response{
+			StatusCode: http.StatusOK,
+			Status:     "200 OK",
+			Body:       io.NopCloser(strings.NewReader(responseBody)),
+			Header:     make(http.Header),
+		}, nil
+	})
+	return test
+}
+
+func TestChildFailureDoesNotPreventTicketUpdate(t *testing.T) {
+	test := setupWorkNotesCommandTest(t, `{"result":{"statusCode":"200"}}`)
+	err := rootCmd.RunE(rootCmd, []string{"sh", "-c", `printf 'partial output\n'; exit 7`})
+	if err == nil || !strings.Contains(err.Error(), "wrapped command exited with status 7") {
+		t.Fatalf("RunE() error = %v, want child exit failure", err)
+	}
+	if len(test.payloads) != 1 {
+		t.Fatalf("got %d ticket requests, want 1", len(test.payloads))
+	}
+	if !strings.Contains(test.payloads[0].WorkNotes, "partial output") {
+		t.Errorf("ticket work notes omitted child output: %q", test.payloads[0].WorkNotes)
+	}
+	if !strings.Contains(test.stdout.String(), "partial output") ||
+		!strings.Contains(test.stdout.String(), "Yavin reported success") {
+		t.Errorf("live output did not include child and ticket output: %q", test.stdout.String())
+	}
+}
+
+func TestChildAndTicketFailuresAreBothReported(t *testing.T) {
+	test := setupWorkNotesCommandTest(t, `{"result":{"statusCode":"400","message":"ticket update failed"}}`)
+	err := rootCmd.RunE(rootCmd, []string{"sh", "-c", `printf 'partial output\n'; exit 7`})
+	if err == nil {
+		t.Fatal("RunE() returned nil, want child and ticket failures")
+	}
+	for _, want := range []string{"wrapped command exited with status 7", "Yavin status \"400\"", "ticket update failed"} {
+		if !strings.Contains(err.Error(), want) {
+			t.Errorf("RunE() error %q does not contain %q", err, want)
+		}
+	}
+	if len(test.payloads) != 1 {
+		t.Fatalf("got %d ticket requests, want 1", len(test.payloads))
 	}
 }
