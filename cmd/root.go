@@ -165,23 +165,7 @@ func checkYavinResponse(resp *http.Response, responseLog io.Writer) error {
 var rootCmd = &cobra.Command{
 	Use:   "snapi [flags] [command]",
 	Short: fmt.Sprintf("snapi v%s: A command line tool to interact with the ServiceNow API.", version),
-	Long: fmt.Sprintf(`snapi v%s: A command line tool to interact with the ServiceNow API.
-
-Update an existing UW Connect request.
-
-Configuration: ~/.snapi/config is JSON with "closeCodes" and
-"configurationItems" sections. Each has a "default" key and a "values" object.
-For close codes, map API values to display labels. For CIs, map CLI aliases
-to UW Connect display names. For example:
-  {"closeCodes":{"default":"Solved (Permanently)","values":{"Solved (Permanently)":"Complete"}},
-   "configurationItems":{"default":"hyak","values":{"hyak":"High Performance Computing (Hyak)"}}}
-The close-code default applies only to resolved updates.
-Run snapi close-codes to list the numbers and values accepted by --close-code.
-Numbers follow alphabetical value order and can change when values change.
-
-Credentials: ~/.snapi/credentials (or --key) is a dotenv file with
-SNAPI_USERNAME=<username> and SNAPI_PASSWORD=<password> on separate lines.
-A legacy ~/.snapi file is migrated with a private ~/.snapi.backup copy.`, version),
+	Long: fmt.Sprintf("snapi v%s: Update an existing UW Connect request.", version),
 	Args: cobra.ArbitraryArgs,
 	PreRunE: func(cmd *cobra.Command, args []string) error {
 		return GetCredentials()
