@@ -28,13 +28,14 @@ access to the checkout's Git status.
 
 ## Usage
 
-Run `snapi -h` for the file formats and current flag defaults.
+Run `snapi -h` for the file formats and current flag defaults, or `snapi -v`
+or `snapi --version` to print the version.
 
 ### Command reference
 
 ```bash
 $ snapi -h
-snapi v0.1.1: A command line tool to interact with the ServiceNow API.
+snapi v0.1.2: Update an existing UW Connect request.
 
 Usage:
   snapi [flags] [command]
@@ -51,6 +52,7 @@ Flags:
   -r, --record string               Service Now REQ record number (required).
       --response-log-dir string     Append API requests and responses to a private daily log in this directory.
   -s, --state string                The state of the record. Valid values are (o)pen or (r)esolved. (default "open")
+  -v, --version                     version for snapi
   -w, --watch-list string           A comma-separated list of email addresses to add to the watch list for this record. This is for all customer facing communications.
 ```
 

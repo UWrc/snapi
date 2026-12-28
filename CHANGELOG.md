@@ -1,7 +1,8 @@
 # Changelog
 
-## Unreleased
+## 0.1.2
 
+- Added `-v` and `--version` to print the version.
 - Send Yavin REQ state updates as JSON strings: `"2"` for Open and `"6"` for
   Resolved. In PROD testing, strings were required for both transitions:
   JSON numbers `2` and `6` returned success without changing the state.
