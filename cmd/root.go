@@ -42,7 +42,7 @@ type Payload struct {
 	Type         string `json:"type"`
 	RecordNumber string `json:"recordNumber"`
 	CI           string `json:"configurationItem"`
-	State        int    `json:"state"`
+	State        int    `json:"state,string"`
 	WorkNotes    string `json:"workNotes,omitempty"`
 	AssignedTo   string `json:"assignedTo,omitempty"`
 	CloseCode    string `json:"closeCode,omitempty"`
@@ -165,28 +165,17 @@ func checkYavinResponse(resp *http.Response, responseLog io.Writer) error {
 var rootCmd = &cobra.Command{
 	Use:   "snapi [flags] [command]",
 	Short: fmt.Sprintf("snapi v%s: A command line tool to interact with the ServiceNow API.", version),
-	Long: fmt.Sprintf(`snapi v%s: A command line tool to interact with the ServiceNow API.
-
-Update an existing UW Connect request.
-
-Configuration: ~/.snapi/config is JSON with "closeCodes" and
-"configurationItems" sections. Each has a "default" key and a "values" object.
-For close codes, map API values to display labels. For CIs, map CLI aliases
-to UW Connect display names. For example:
-  {"closeCodes":{"default":"Solved (Permanently)","values":{"Solved (Permanently)":"Complete"}},
-   "configurationItems":{"default":"hyak","values":{"hyak":"High Performance Computing (Hyak)"}}}
-The close-code default applies only to resolved updates.
-Run snapi close-codes to list the numbers and values accepted by --close-code.
-Numbers follow alphabetical value order and can change when values change.
-
-Credentials: ~/.snapi/credentials (or --key) is a dotenv file with
-SNAPI_USERNAME=<username> and SNAPI_PASSWORD=<password> on separate lines.
-A legacy ~/.snapi file is migrated with a private ~/.snapi.backup copy.`, version),
+	Long: fmt.Sprintf("snapi v%s: Update an existing UW Connect request.", version),
 	Args: cobra.ArbitraryArgs,
 	PreRunE: func(cmd *cobra.Command, args []string) error {
 		return GetCredentials()
 	},
 	RunE: func(cmd *cobra.Command, args []string) (runErr error) {
+		var commandErr error
+		defer func() {
+			runErr = errors.Join(runErr, commandErr)
+		}()
+
 		url, err := yavinURL(environment)
 		if err != nil {
 			return err
@@ -208,7 +197,7 @@ A legacy ~/.snapi file is migrated with a private ~/.snapi.backup copy.`, versio
 
 		WorkNotes := ""
 		if len(args) > 0 {
-			WorkNotes = GetWorkNotes(args)
+			WorkNotes, commandErr = GetWorkNotes(args, cmd.InOrStdin(), cmd.OutOrStdout(), cmd.ErrOrStderr())
 		}
 		if err := validateWorkNotes(WorkNotes); err != nil {
 			return err
@@ -288,10 +277,6 @@ A legacy ~/.snapi file is migrated with a private ~/.snapi.backup copy.`, versio
 		if _, err := fmt.Fprintf(cmd.OutOrStdout(), "%s: Yavin reported success (HTTP %s, Yavin status 200).\n", RecordNumber, resp.Status); err != nil {
 			return err
 		}
-		if data.State == 6 {
-			_, err := fmt.Fprintln(cmd.ErrOrStderr(), "Note: Due to a Yavin API bug, the ticket may need to be resolved manually.")
-			return err
-		}
 		return nil
 	},
 }
@@ -341,7 +326,11 @@ var closeCodesCmd = &cobra.Command{
 			return err
 		}
 		for i, value := range sortedCloseCodes(config.CloseCodes.Values) {
-			if _, err := fmt.Fprintf(table, "%d\t%s\t%s\n", i+1, value, config.CloseCodes.Values[value]); err != nil {
+			displayValue := value
+			if value == config.CloseCodes.Default {
+				displayValue += " (default)"
+			}
+			if _, err := fmt.Fprintf(table, "%d\t%s\t%s\n", i+1, displayValue, config.CloseCodes.Values[value]); err != nil {
 				return err
 			}
 		}
@@ -365,14 +354,14 @@ func init() {
 	rootCmd.CompletionOptions.DisableDefaultCmd = true
 	rootCmd.AddCommand(closeCodesCmd)
 	rootCmd.PersistentFlags().StringVarP(&KeyFile, "key", "k", "", "API key file.")
-	rootCmd.PersistentFlags().StringVar(&environment, "environment", "prod", "Yavin environment: test or prod.")
+	rootCmd.PersistentFlags().StringVar(&environment, "env", "prod", "Yavin environment: test or prod.")
 	rootCmd.PersistentFlags().StringVar(&responseLogDir, "response-log-dir", "", "Append API requests and responses to a private daily log in this directory.")
 	rootCmd.PersistentFlags().StringVarP(&CI, "configuration-item", "c", config.ConfigurationItems.Default, "Configuration item.")
 	rootCmd.PersistentFlags().StringVarP(&AssignedTo, "assigned-to", "a", "", "A single netID or email address for the primary contact working on the record.")
 	rootCmd.PersistentFlags().StringVar(&closeCode, "close-code", config.CloseCodes.Default, "Yavin close-code ID or exact value for resolving a request.")
 	rootCmd.PersistentFlags().StringVar(&comments, "comments", "", "Comment visible to everyone on the ticket.")
 	rootCmd.PersistentFlags().StringVarP(&CommentWatch, "watch-list", "w", "", "A comma-separated list of email addresses to add to the watch list for this record. This is for all customer facing communications.")
-	rootCmd.PersistentFlags().StringVarP(&NoteWatch, "note-list", "n", "", "A comma-separated list of email addresses to add to the work note watch list for this record. This is for all internal (i.e., non-customer) facing communications and notes.")
+	rootCmd.PersistentFlags().StringVarP(&NoteWatch, "note-list", "n", "", "Comma-separated email addresses for the internal work notes watch list.")
 	rootCmd.PersistentFlags().StringVarP(&state, "state", "s", "open", "The state of the record. Valid values are (o)pen or (r)esolved.")
 
 	rootCmd.Flags().StringVarP(&RecordNumber, "record", "r", "", "Service Now REQ record number (required).")
@@ -412,28 +401,36 @@ func workNotesText(s string) string {
 	return strings.ReplaceAll(html.EscapeString(s), "[", "&#91;")
 }
 
-func GetWorkNotes(args []string) string {
+func GetWorkNotes(args []string, stdin io.Reader, stdout, stderr io.Writer) (string, error) {
 	// Get context of command being run.
 	user, _ := user.Current()
 	hostname, _ := os.Hostname()
 	cwd, _ := os.Getwd()
 
-	// STDOUT buffer
 	var stdoutBuf bytes.Buffer
-	stdoutWriter := io.MultiWriter(os.Stdout, &stdoutBuf)
-
-	// STDERR buffer
+	stdoutWriter := io.MultiWriter(stdout, &stdoutBuf)
 	var stderrBuf bytes.Buffer
-	stderrWriter := io.MultiWriter(os.Stderr, &stderrBuf)
+	stderrWriter := io.MultiWriter(stderr, &stderrBuf)
 
-	// Run command and save output.
 	cmd := exec.Command(args[0], args[1:]...)
+	cmd.Stdin = stdin
 	cmd.Stdout = stdoutWriter
 	cmd.Stderr = stderrWriter
-	cmd.Run()
+	var commandErr error
+	if err := cmd.Start(); err != nil {
+		commandErr = fmt.Errorf("start wrapped command: %w", err)
+	} else if err := cmd.Wait(); err != nil {
+		var exitErr *exec.ExitError
+		if errors.As(err, &exitErr) {
+			commandErr = fmt.Errorf("wrapped command exited with status %d: %w", exitErr.ExitCode(), err)
+		} else {
+			commandErr = fmt.Errorf("wait for wrapped command: %w", err)
+		}
+	}
 
-	return fmt.Sprintf("[code]Ran on <code>%s</code> by <code>%s</code> in <code>%s</code>.<br /><br /><b>Command: <code>%s</code></b><br /><br /><code>--- STDOUT ---</code><br /><br /><pre>%s</pre><br /><br /><code>--- STDERR ---</code><br /><br /><pre>%s</pre>[/code]",
+	notes := fmt.Sprintf("[code]Ran on <code>%s</code> by <code>%s</code> in <code>%s</code>.<br /><br /><b>Command: <code>%s</code></b><br /><br /><code>--- STDOUT ---</code><br /><br /><pre>%s</pre><br /><br /><code>--- STDERR ---</code><br /><br /><pre>%s</pre>[/code]",
 		workNotesText(hostname), workNotesText(user.Username), workNotesText(cwd), workNotesText(strings.Join(args, " ")),
 		strings.ReplaceAll(workNotesText(stdoutBuf.String()), "\n", "<br />"),
 		strings.ReplaceAll(workNotesText(stderrBuf.String()), "\n", "<br />"))
+	return notes, commandErr
 }

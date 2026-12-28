@@ -1,5 +1,17 @@
 # Changelog
 
+## Unreleased
+
+- Send Yavin REQ state updates as JSON strings: `"2"` for Open and `"6"` for
+  Resolved. In PROD testing, strings were required for both transitions:
+  JSON numbers `2` and `6` returned success without changing the state.
+  The [Yavin 8.0 API documentation](https://uwconnect.uw.edu/kb?id=kb_article_view&sys_kb_id=ad5d6b9c9345c3104830f5aadd03d696)
+  lists `state` as an integer, but its REQ JSON example shows an empty string
+  placeholder. The new default follows the observed PROD behavior, not the
+  documented field type.
+- Removed the manual-resolution warning. A Yavin success response still does
+  not confirm that the state was saved; verify it in UW Connect.
+
 ## 0.1.1
 
 - Response logging now appends timestamped entries to one private file per
