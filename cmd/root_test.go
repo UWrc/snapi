@@ -18,6 +18,33 @@ import (
 	"github.com/spf13/viper"
 )
 
+func TestVersionFlags(t *testing.T) {
+	oldOut := rootCmd.OutOrStdout()
+	t.Cleanup(func() {
+		rootCmd.SetOut(oldOut)
+		rootCmd.SetArgs(nil)
+	})
+
+	for _, arg := range []string{"-v", "--version"} {
+		t.Run(arg, func(t *testing.T) {
+			var output bytes.Buffer
+			rootCmd.SetOut(&output)
+			rootCmd.SetArgs([]string{arg})
+			if err := rootCmd.Execute(); err != nil {
+				t.Fatal(err)
+			}
+			if got, want := output.String(), version+"\n"; got != want {
+				t.Errorf("output = %q, want %q", got, want)
+			}
+			flag := rootCmd.Flags().Lookup("version")
+			if err := flag.Value.Set("false"); err != nil {
+				t.Fatal(err)
+			}
+			flag.Changed = false
+		})
+	}
+}
+
 func TestYavinURL(t *testing.T) {
 	tests := []struct {
 		environment string

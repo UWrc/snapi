@@ -25,7 +25,7 @@ import (
 	"golang.org/x/term"
 )
 
-var version string = "0.1.1"
+var version string = "0.1.2"
 var environment string
 var KeyFile string
 var RecordNumber string
@@ -163,10 +163,11 @@ func checkYavinResponse(resp *http.Response, responseLog io.Writer) error {
 
 // rootCmd represents the base command when called without any subcommands
 var rootCmd = &cobra.Command{
-	Use:   "snapi [flags] [command]",
-	Short: fmt.Sprintf("snapi v%s: A command line tool to interact with the ServiceNow API.", version),
-	Long: fmt.Sprintf("snapi v%s: Update an existing UW Connect request.", version),
-	Args: cobra.ArbitraryArgs,
+	Use:     "snapi [flags] [command]",
+	Short:   fmt.Sprintf("snapi v%s: A command line tool to interact with the ServiceNow API.", version),
+	Long:    fmt.Sprintf("snapi v%s: Update an existing UW Connect request.", version),
+	Version: version,
+	Args:    cobra.ArbitraryArgs,
 	PreRunE: func(cmd *cobra.Command, args []string) error {
 		return GetCredentials()
 	},
@@ -352,6 +353,7 @@ var closeCodesCmd = &cobra.Command{
 
 func init() {
 	rootCmd.CompletionOptions.DisableDefaultCmd = true
+	rootCmd.SetVersionTemplate("{{.Version}}\n")
 	rootCmd.AddCommand(closeCodesCmd)
 	rootCmd.PersistentFlags().StringVarP(&KeyFile, "key", "k", "", "API key file.")
 	rootCmd.PersistentFlags().StringVar(&environment, "env", "prod", "Yavin environment: test or prod.")
